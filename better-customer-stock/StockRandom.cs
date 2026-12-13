@@ -18,6 +18,20 @@ internal static class StockRandom
     internal static bool HasNativePaging => HasHeldStock != null;
     private static bool LinearChanges => Settings?.UseLinearCurve() == true;
 
+    // The native helpers loop over an item-specific number of rolls. Leave fixed units,
+    // eligibility checks and loop bounds in the game and adjust only the current item.
+    internal static bool ItemRoll(int chance, string item, int rule, int site)
+    {
+        var method = StockRules.Methods[rule];
+        if (!method.Categories[site].Contains(item))
+            return RNG.Roll(chance);
+        var axis = StockMethod.AxisFor(method.Draws[site]);
+        int setting = method.MethodName == "StocksWhileNotOwned"
+            ? Settings?.Get(method, axis, InventorProfile(method).Id, site, item) ?? 0
+            : Get(rule, site, axis, item);
+        return RollInt(chance, setting);
+    }
+
     internal static bool AppearanceInt(int chance, int rule, int site)
         => RollInt(chance, Get(rule, site, StockAxis.Appearance));
 
@@ -111,6 +125,17 @@ internal static class StockRandom
         }
 
         return ChoiceRange(min, max, rule, site);
+    }
+
+    internal static int ChoiceExclusive(int min, int maxExclusive, int rule, int site)
+    {
+        var method = StockRules.Methods[rule];
+        var choice = method.ChoiceFor(site)!;
+        var starts = choice.RangeStarts;
+        if (min != 0 || maxExclusive != starts[starts.Length - 1])
+            return RNG.GetRandomIntExculsive(min, maxExclusive);
+        double[]? weights = AdjustedWeights(method.Profiles[0], choice, choice.RangeWeights(maxExclusive - 1));
+        return weights == null ? RNG.GetRandomIntExculsive(min, maxExclusive) : starts[StockCurve.SelectChoice(weights, ChoiceSample())];
     }
 
     internal static int ChoiceRange(int min, int max, int rule, int site)

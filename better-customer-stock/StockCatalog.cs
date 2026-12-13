@@ -87,6 +87,65 @@ internal static class StockCatalog
     internal static readonly IReadOnlyDictionary<string, (string Name, StockItemGroup Group)> Items =
         new Dictionary<string, (string, StockItemGroup)>
         {
+            ["repackager"] = ("再包装机", StockItemGroup.Machine),
+            ["scrap_compactor"] = ("废料压块机", StockItemGroup.Machine),
+            ["parts_organizer"] = ("零件整理器", StockItemGroup.Machine),
+            ["wire_spooler"] = ("绕线器", StockItemGroup.Machine),
+            ["deconstructor"] = ("拆解机", StockItemGroup.Machine),
+            ["printer"] = ("3D打印机", StockItemGroup.Machine),
+            ["printer_chip_empty_beer_bottle"] = ("3D打印机芯片（x7 空啤酒瓶）", StockItemGroup.PrinterModule),
+            ["printer_chip_wine_bottle"] = ("3D打印机芯片（x3 果酿瓶）", StockItemGroup.PrinterModule),
+            ["printer_chip_casing_22"] = ("3D打印机芯片（x15 .22SR黄铜弹壳）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_22_nl"] = ("3D打印机芯片（x80 .22SR非致命弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_22"] = ("3D打印机芯片（x30 .22SR弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_22_ap"] = ("3D打印机芯片（.22SR穿甲弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_primer"] = ("3D打印机芯片（x100 底火）", StockItemGroup.PrinterModule),
+            ["printer_chip_casing_10"] = ("3D打印机芯片（x14 10毫米黄铜弹壳）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_10_nl"] = ("3D打印机芯片（x40 10毫米非致命弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_10"] = ("3D打印机芯片（x18 10毫米弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_10_ap"] = ("3D打印机芯片（10毫米穿甲弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_casing_12"] = ("3D打印机芯片（x16 12号霰弹壳）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_12_nl"] = ("3D打印机芯片（x28 12号非致命弹丸）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_12"] = ("3D打印机芯片（x16 12号弹丸）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_12_ap"] = ("3D打印机芯片（12号箭形弹丸）", StockItemGroup.PrinterModule),
+            ["printer_chip_casing_25"] = ("3D打印机芯片（25毫米弹壳）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_25_nl"] = ("3D打印机芯片（25毫米低致命弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_25"] = ("3D打印机芯片（25毫米高爆弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_25_ap"] = ("3D打印机芯片（25毫米穿甲弹头）", StockItemGroup.PrinterModule),
+            ["printer_chip_projectile_25_ab"] = ("3D打印机芯片（25毫米高爆空炸弹头）", StockItemGroup.PrinterModule),
+            ["glass_cullet"] = ("碎玻璃料", StockItemGroup.Material),
+            ["module_programmer_hypertech"] = ("超科技模组编程器", StockItemGroup.Tool),
+            ["module_programmer"] = ("模组编程器", StockItemGroup.Tool),
+            ["pipette"] = ("移液器", StockItemGroup.Dropper),
+            ["hacked_blank_keycard"] = ("空白钥匙卡（已破解）", StockItemGroup.AccessCard),
+            ["programmable_printer_chip"] = ("可编程3D打印机芯片", StockItemGroup.PrinterModule),
+            ["recycler"] = ("回收机", StockItemGroup.Machine),
+            ["stinger_smg"] = ("Stinger冲锋枪", StockItemGroup.Firearm),
+            ["decker_smg"] = ("Decker重型冲锋枪", StockItemGroup.Firearm),
+            ["double_barrel_shotgun"] = ("双管霰弹枪", StockItemGroup.Firearm),
+            ["shotgun_ammo"] = ("12号霰弹", StockItemGroup.Munition),
+            ["shotgun_ammo_nl"] = ("12号霰弹（非致命）", StockItemGroup.Munition),
+            ["shotgun_ammo_p"] = ("12号霰弹（穿甲）", StockItemGroup.Munition),
+            ["grenade_ammo_nl"] = ("25毫米榴弹（低致命）", StockItemGroup.Munition),
+            ["grenade_ammo"] = ("25毫米榴弹", StockItemGroup.Munition),
+            ["grenade_ammo_p"] = ("25毫米榴弹（穿甲）", StockItemGroup.Munition),
+            ["grenade_ammo_s"] = ("25毫米榴弹（高爆空炸）", StockItemGroup.Munition),
+            ["scope_variable"] = ("1-8x变倍瞄准镜", StockItemGroup.GunMod),
+            ["sight_ar_reflex"] = ("HIVEMIND牌AR反射式瞄准镜", StockItemGroup.GunMod),
+            ["grip_express"] = ("Express前握把", StockItemGroup.GunMod),
+            ["scope_compact"] = ("紧凑型瞄准镜", StockItemGroup.GunMod),
+            ["barrel"] = ("外接式加长枪管", StockItemGroup.GunMod),
+            ["storage_bay_gun"] = ("枪械师储藏区", StockItemGroup.Storage),
+            ["printer_chip_barrel"] = ("3D打印机芯片（x2 外接式加长枪管）", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_grip_express"] = ("3D打印机芯片（x2个Express前握把）", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_stinger_smg_frame"] = ("Stinger冲锋枪框架3D打印机芯片", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_decker_smg_frame"] = ("Decker重型冲锋枪框架3D打印机芯片", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_double_barrel_stock"] = ("3D打印机芯片（x3 双管霰弹枪枪托）", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_double_barrel_pistol_grip"] = ("3D打印机芯片（x3 双管霰弹枪手枪式握把）", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_scope_compact"] = ("3D打印机芯片（x2 紧凑型瞄准镜）", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_double_barrel_shotgun"] = ("双管霰弹枪3D打印机芯片", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_scope_variable"] = ("3D打印机芯片（x2 1-8x变倍瞄准镜）", StockItemGroup.PrinterGunModChip),
+            ["printer_chip_sight_ar_reflex"] = ("3D打印机芯片（x2个HIVEMIND牌AR反射式瞄准镜）", StockItemGroup.PrinterGunModChip),
             ["100ml_cylinder"] = ("100毫升量筒", StockItemGroup.GraduatedCylinder),
             ["1ml_dropper"] = ("1毫升滴管", StockItemGroup.Dropper),
             ["25ml_cylinder"] = ("25毫升量筒", StockItemGroup.GraduatedCylinder),
@@ -401,23 +460,41 @@ internal static class StockCatalog
     internal static readonly IReadOnlyDictionary<string, string> DrawIds = new Dictionary<string, string>
     {
         ["AddScavGeneralStock"] =
-            "packedFoodTable packedFoodTable packedFoodTable packedFoodTable processed_cheese kitchen_knife combat_knife " +
-            "box_cutter kitchen_cleaver pipe_weapon hatchet screwdriver welder crowbar wire_cutter printer_plastic " +
-            "printer_plastic printer_plastic water_ration_small water_ration_small kotton_fabric pink_injector flux_agent " +
-            "common_electronic wire wire toilet_paper toothpaste shampoo birth_control_pill birth_control_pill " +
-            "birth_control_pill random_cigarette random_cigarette random_inspectable_injector box_tampon " +
-            "water_test_container water_tablet_container portable_water_purifier_used kotton_seed " +
-            "kotton_seed nutrifruit_seed_packet bloomberry_seed energy_credit water_filter water_filter water_pitcher " +
-            "nudka common_medical common_chemical common_chemical scratcher system_module_corrupt " +
-            "random_performance_module random_efficiency_module random_quality_module system_module_ruined " +
-            "system_module_corrupt module_extractor pure_white_injector rubbing_alcohol smelling_salt " +
-            "hemostatic_bandage_item surgery_tool wine_bottle wine_bottle wine_yeast wine_yeast",
+            StockBuild.Restocked
+                ? "packedFoodTable packedFoodTable packedFoodTable packedFoodTable processed_cheese kitchen_knife " +
+                "combat_knife box_cutter kitchen_cleaver pipe_weapon hatchet screwdriver welder crowbar wire_cutter " +
+                "printer_plastic printer_plastic printer_plastic glass_cullet glass_cullet glass_cullet water_ration_small " +
+                "water_ration_small kotton_fabric pink_injector flux_agent common_electronic wire wire toilet_paper " +
+                "toothpaste shampoo birth_control_pill birth_control_pill birth_control_pill random_cigarette " +
+                "random_cigarette random_inspectable_injector box_tampon water_test_container water_tablet_container " +
+                "portable_water_purifier_used kotton_seed kotton_seed nutrifruit_seed_packet bloomberry_seed energy_credit " +
+                "water_filter water_filter water_pitcher nudka common_medical common_chemical common_chemical scratcher " +
+                "system_module_corrupt random_performance_module random_efficiency_module random_quality_module " +
+                "system_module_ruined system_module_corrupt module_extractor pure_white_injector rubbing_alcohol " +
+                "smelling_salt hemostatic_bandage_item surgery_tool wine_bottle wine_bottle wine_yeast wine_yeast"
+                : "packedFoodTable packedFoodTable packedFoodTable packedFoodTable processed_cheese kitchen_knife " +
+                "combat_knife box_cutter kitchen_cleaver pipe_weapon hatchet screwdriver welder crowbar wire_cutter " +
+                "printer_plastic printer_plastic printer_plastic water_ration_small water_ration_small kotton_fabric " +
+                "pink_injector flux_agent common_electronic wire wire toilet_paper toothpaste shampoo birth_control_pill " +
+                "birth_control_pill birth_control_pill random_cigarette random_cigarette random_inspectable_injector " +
+                "box_tampon water_test_container water_tablet_container portable_water_purifier_used kotton_seed " +
+                "kotton_seed nutrifruit_seed_packet bloomberry_seed energy_credit water_filter water_filter water_pitcher " +
+                "nudka common_medical common_chemical common_chemical scratcher system_module_corrupt " +
+                "random_performance_module random_efficiency_module random_quality_module system_module_ruined " +
+                "system_module_corrupt module_extractor pure_white_injector rubbing_alcohol smelling_salt " +
+                "hemostatic_bandage_item surgery_tool wine_bottle wine_bottle wine_yeast wine_yeast",
         ["CreateThief"] =
-            "bottled_water_premium skincare_cream neuroactive_perfume pheromone_perfume turbo_booster_adv cmd_keycard " +
-            "scratcher_stack sec_keycard med_keycard eng_keycard ser_keycard random_performance_module " +
-            "random_efficiency_module random_quality_module random_overclock_module random_eco_module " +
-            "random_fineness_module portable_water_purifier water_filter_adv genuine_genuine_injector crate_random " +
-            "crypto_module_sec crypto_module_cmd crypto_module_med crypto_module_eng crypto_module_ser",
+            StockBuild.Restocked
+                ? "bottled_water_premium skincare_cream neuroactive_perfume pheromone_perfume turbo_booster_adv " +
+                "module_programmer cmd_keycard scratcher_stack sec_keycard med_keycard eng_keycard ser_keycard " +
+                "random_performance_module random_efficiency_module random_quality_module random_overclock_module " +
+                "random_eco_module random_fineness_module portable_water_purifier water_filter_adv genuine_genuine_injector " +
+                "crate_random crypto_module_sec crypto_module_cmd crypto_module_med crypto_module_eng crypto_module_ser"
+                : "bottled_water_premium skincare_cream neuroactive_perfume pheromone_perfume turbo_booster_adv cmd_keycard " +
+                "scratcher_stack sec_keycard med_keycard eng_keycard ser_keycard random_performance_module " +
+                "random_efficiency_module random_quality_module random_overclock_module random_eco_module " +
+                "random_fineness_module portable_water_purifier water_filter_adv genuine_genuine_injector crate_random " +
+                "crypto_module_sec crypto_module_cmd crypto_module_med crypto_module_eng crypto_module_ser",
         ["CreatePettyThief"] =
             "packedFoodTable packedFoodTable packedFoodTable packedFoodTable householdTable householdTable householdTable " +
             "householdTable medicalTable medicalTable wine_yeast_red wine_yeast_red wine_yeast_red",
@@ -432,9 +509,20 @@ internal static class StockCatalog
         ["AddScavHouseholdStock"] =
             "toilet_paper toilet_paper toothpaste toothpaste shampoo shampoo box_tampon water_test_container " +
             "water_tablet_container water_filter water_pitcher wine_yeast wine_yeast",
+        ["AddScavStock"] = "printer_plastic+common_electronic+scrap_metal",
+        ["RetiredChip"] =
+            "printer_chip_barrel+printer_chip_grip_express+printer_chip_hatchet+" +
+            "printer_chip_kitchen_cleaver+printer_chip_combat_knife+printer_chip_combat_machete+" +
+            "printer_chip_handmade_pistol_frame+printer_chip_heavy_handmade_pistol_frame+printer_chip_stinger_smg_frame+" +
+            "printer_chip_decker_smg_frame+printer_chip_double_barrel_stock+printer_chip_double_barrel_pistol_grip+" +
+            "printer_chip_scope_compact+printer_chip_double_barrel_shotgun+printer_chip_scope_variable+" +
+            "printer_chip_sight_ar_reflex+printer_chip_22_mag+printer_chip_22_mag_high+" +
+            "printer_chip_10_mag+printer_chip_10_mag_high",
         ["AddScavMaterialStock"] =
-            "screwdriver welder wire_cutter printer_plastic printer_plastic printer_plastic flux_agent flux_agent " +
-            "common_electronic wire wire box_cutter kotton_fabric scrap_metal scrap_metal scrap_metal scrap_metal",
+            StockBuild.Restocked
+                ? "screwdriver welder wire_cutter flux_agent flux_agent wire wire box_cutter kotton_fabric"
+                : "screwdriver welder wire_cutter printer_plastic printer_plastic printer_plastic flux_agent flux_agent " +
+                "common_electronic wire wire box_cutter kotton_fabric scrap_metal scrap_metal scrap_metal scrap_metal",
         ["AddScavMedStock"] =
             "birth_control_pill birth_control_pill birth_control_pill pink_injector pure_white_injector rubbing_alcohol " +
             "smelling_salt hemostatic_bandage_item hemostatic_bandage_item surgery_tool surgery_tool common_medical " +
@@ -469,35 +557,77 @@ internal static class StockCatalog
         ["CreateRareLowerLevelChemist"] =
             "dream_dust dream_dust pink_injector pink_injector black_injector fanta_pill fanta_pill",
         ["CreateGunsmith"] =
-            "heavy_handmade_pistol heavy_handmade_pistol handmade_pistol handmade_pistol revolver small_pistol_ammo " +
-            "small_pistol_ammo small_pistol_ammo small_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo " +
-            "heavy_pistol_ammo",
+            StockBuild.Restocked
+                ? "heavy_handmade_pistol heavy_handmade_pistol handmade_pistol handmade_pistol revolver stinger_smg " +
+                "decker_smg double_barrel_shotgun small_pistol_ammo small_pistol_ammo small_pistol_ammo small_pistol_ammo " +
+                "heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo"
+                : "heavy_handmade_pistol heavy_handmade_pistol handmade_pistol handmade_pistol revolver small_pistol_ammo " +
+                "small_pistol_ammo small_pistol_ammo small_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo " +
+                "heavy_pistol_ammo heavy_pistol_ammo",
         ["CreateLowerLevelRareMerchant"] =
-            "advanced_flux_agent neuroactive_perfume module_extractor_advanced turbo_booster_adv",
+            StockBuild.Restocked
+                ? "advanced_flux_agent neuroactive_perfume module_extractor_advanced turbo_booster_adv module_programmer"
+                : "advanced_flux_agent neuroactive_perfume module_extractor_advanced turbo_booster_adv",
         ["CreateSecSurplusMerchant"] =
-            "smg smg shotgun shotgun stock short_stock gl bipod mag_10mm_smg mag_10mm_smg mag_10mm_smg_high " +
-            "mag_10mm_smg_box glock_receiver glock_receiver heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo_p " +
-            "heavy_pistol_ammo_p mag_10mm mag_10mm mag_10mm_high mag_10mm_ext grip laser2 silencer2 heavy_pistol_ammo " +
-            "heavy_pistol_ammo heavy_pistol_ammo_nl heavy_pistol_ammo_nl rds laser compensator silencer stun_gun tazer " +
-            "pink_injector",
+            StockBuild.Restocked
+                ? "smg smg shotgun shotgun shotgun_ammo shotgun_ammo shotgun_ammo_nl shotgun_ammo_nl shotgun_ammo_p " +
+                "shotgun_ammo_p grenade_ammo_nl grenade_ammo_nl grenade_ammo grenade_ammo grenade_ammo_p grenade_ammo_s " +
+                "stock short_stock gl bipod scope_variable sight_ar_reflex mag_10mm_smg mag_10mm_smg mag_10mm_smg_high " +
+                "mag_10mm_smg_box glock_receiver glock_receiver heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo_p " +
+                "heavy_pistol_ammo_p mag_10mm mag_10mm mag_10mm_high mag_10mm_ext grip grip_express scope_compact laser2 " +
+                "silencer2 heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo_nl heavy_pistol_ammo_nl rds laser " +
+                "compensator silencer barrel stun_gun tazer pink_injector"
+                : "smg smg shotgun shotgun stock short_stock gl bipod mag_10mm_smg mag_10mm_smg mag_10mm_smg_high " +
+                "mag_10mm_smg_box glock_receiver glock_receiver heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo_p " +
+                "heavy_pistol_ammo_p mag_10mm mag_10mm mag_10mm_high mag_10mm_ext grip laser2 silencer2 heavy_pistol_ammo " +
+                "heavy_pistol_ammo heavy_pistol_ammo_nl heavy_pistol_ammo_nl rds laser compensator silencer stun_gun tazer " +
+                "pink_injector",
+        ["StocksWhileNotOwned"] =
+            "repackager+scrap_compactor+parts_organizer+" +
+            "wire_spooler+deconstructor+printer+" +
+            "printer_chip_empty_beer_bottle+printer_chip_wine_bottle+printer_chip_casing_22+" +
+            "printer_chip_projectile_22_nl+printer_chip_projectile_22+printer_chip_projectile_22_ap+" +
+            "printer_chip_primer+printer_chip_casing_10+printer_chip_projectile_10_nl+" +
+            "printer_chip_projectile_10+printer_chip_projectile_10_ap+printer_chip_casing_12+" +
+            "printer_chip_projectile_12_nl+printer_chip_projectile_12+printer_chip_projectile_12_ap+" +
+            "printer_chip_casing_25+printer_chip_projectile_25_nl+printer_chip_projectile_25+" +
+            "printer_chip_projectile_25_ap+printer_chip_projectile_25_ab",
         ["PlaceInventorInventory"] =
-            "mirage_projector security_alarm storage_bay machine_bay recharger recharger smuggler_bay smuggler_bay furnace " +
-            "fridge desequencer crypto_module_sec crypto_module_cmd crypto_module_med crypto_module_eng crypto_module_ser " +
-            "desequencer+blank_keycard " +
-            "crypto_module_sec crypto_module_cmd crypto_module_med crypto_module_eng crypto_module_ser powerblock " +
-            "alarm_module_transmitter furnace_module_blast furnace_module_junk random_performance_module " +
-            "random_efficiency_module random_quality_module random_overclock_module random_eco_module " +
-            "random_fineness_module random_node energy_credit_breeder energy_credit metal_scanner flashlight " +
-            "module_bay_expansion_kit module_bay_expansion_kit module_bay_expansion_kit storage_bay_expansion_kit " +
-            "storage_coordinator module_extractor_advanced water_filter_adv portable_water_purifier_used uv_filter " +
-            "uv_filter water_purifier water_tank water_tank water_tank moisture_farm hydroponic hydroponic " +
-            "farm_module_nutrifruit farm_module_dream_cap farm_module_kotton_loom farm_module_nightmare_cap " +
-            "farm_module_fillerweed_production farm_module_hydroreed_filter farm_module_smuggler chem_module chem_module " +
-            "chem_module chem_module plant_dna_manipulator plant_dna_disk plant_dna_disk dna_manipulator_module_stabilizer " +
-            "dna_manipulator_module_positive_filter dna_manipulator_module_negative_filter " +
-            "dna_manipulator_module_precision wine_rack wine_yeast_infinite ras ras livestock_feed_dispenser " +
-            "livestock_feed_dispenser cassette_d aug_scanner mouse_trap black_lamp module_bay_expansion_kit " +
-            "module_bay_expansion_kit",
+            StockBuild.Restocked
+                ? "mirage_projector security_alarm storage_bay machine_bay recharger recharger smuggler_bay smuggler_bay " +
+                "furnace recycler hacked_blank_keycard programmable_printer_chip fridge desequencer crypto_module_sec " +
+                "crypto_module_cmd crypto_module_med crypto_module_eng crypto_module_ser desequencer+blank_keycard " +
+                "crypto_module_sec crypto_module_cmd crypto_module_med crypto_module_eng crypto_module_ser powerblock " +
+                "alarm_module_transmitter furnace_module_blast furnace_module_junk random_performance_module " +
+                "random_efficiency_module random_quality_module random_overclock_module random_eco_module " +
+                "random_fineness_module random_node energy_credit_breeder energy_credit metal_scanner flashlight " +
+                "module_bay_expansion_kit module_bay_expansion_kit module_bay_expansion_kit storage_bay_expansion_kit " +
+                "storage_coordinator module_extractor_advanced water_filter_adv portable_water_purifier_used uv_filter " +
+                "uv_filter water_purifier water_tank water_tank water_tank moisture_farm hydroponic hydroponic " +
+                "farm_module_nutrifruit farm_module_dream_cap farm_module_kotton_loom farm_module_nightmare_cap " +
+                "farm_module_fillerweed_production farm_module_hydroreed_filter farm_module_smuggler chem_module " +
+                "chem_module chem_module chem_module plant_dna_manipulator plant_dna_disk plant_dna_disk " +
+                "dna_manipulator_module_stabilizer dna_manipulator_module_positive_filter " +
+                "dna_manipulator_module_negative_filter dna_manipulator_module_precision wine_rack wine_yeast_infinite ras " +
+                "ras livestock_feed_dispenser livestock_feed_dispenser cassette_d aug_scanner mouse_trap black_lamp " +
+                "module_bay_expansion_kit module_bay_expansion_kit"
+                : "mirage_projector security_alarm storage_bay machine_bay recharger recharger smuggler_bay smuggler_bay " +
+                "furnace fridge desequencer crypto_module_sec crypto_module_cmd crypto_module_med crypto_module_eng " +
+                "crypto_module_ser desequencer+blank_keycard crypto_module_sec crypto_module_cmd crypto_module_med " +
+                "crypto_module_eng crypto_module_ser powerblock alarm_module_transmitter furnace_module_blast " +
+                "furnace_module_junk random_performance_module random_efficiency_module random_quality_module " +
+                "random_overclock_module random_eco_module random_fineness_module random_node energy_credit_breeder " +
+                "energy_credit metal_scanner flashlight module_bay_expansion_kit module_bay_expansion_kit " +
+                "module_bay_expansion_kit storage_bay_expansion_kit storage_coordinator module_extractor_advanced " +
+                "water_filter_adv portable_water_purifier_used uv_filter uv_filter water_purifier water_tank water_tank " +
+                "water_tank moisture_farm hydroponic hydroponic farm_module_nutrifruit farm_module_dream_cap " +
+                "farm_module_kotton_loom farm_module_nightmare_cap farm_module_fillerweed_production " +
+                "farm_module_hydroreed_filter farm_module_smuggler chem_module chem_module chem_module chem_module " +
+                "plant_dna_manipulator plant_dna_disk plant_dna_disk dna_manipulator_module_stabilizer " +
+                "dna_manipulator_module_positive_filter dna_manipulator_module_negative_filter " +
+                "dna_manipulator_module_precision wine_rack wine_yeast_infinite ras ras livestock_feed_dispenser " +
+                "livestock_feed_dispenser cassette_d aug_scanner mouse_trap black_lamp module_bay_expansion_kit " +
+                "module_bay_expansion_kit",
         ["PlaceSupplierInventory"] =
             "cassette_l cassette",
         ["CreateAppraisalRandom"] =
@@ -521,42 +651,78 @@ internal static class StockCatalog
         ["CreateFarmerSeedClient"] =
             "nutrifruit nutrifruit",
         ["CreateLLGunSeller"] =
-            "mag_22 mag_22_high mag_22_ext laser laser_toy rds rds_makeshift silencer silencer_makeshift pistol_switch " +
-            "internal_springs internal_springs_improved trigger_group small_pistol_ammo_nl small_pistol_ammo_nl " +
-            "small_pistol_ammo_nl small_pistol_ammo_nl small_pistol_ammo small_pistol_ammo small_pistol_ammo " +
-            "small_pistol_ammo small_pistol_ammo_p small_pistol_ammo_p small_pistol_ammo_p small_pistol_ammo_p",
+            StockBuild.Restocked
+                ? "mag_22 mag_22_high mag_22_ext laser laser_toy rds rds_makeshift silencer barrel silencer_makeshift " +
+                "pistol_switch internal_springs internal_springs_improved trigger_group small_pistol_ammo_nl " +
+                "small_pistol_ammo_nl small_pistol_ammo_nl small_pistol_ammo_nl small_pistol_ammo small_pistol_ammo " +
+                "small_pistol_ammo small_pistol_ammo small_pistol_ammo_p small_pistol_ammo_p small_pistol_ammo_p " +
+                "small_pistol_ammo_p"
+                : "mag_22 mag_22_high mag_22_ext laser laser_toy rds rds_makeshift silencer silencer_makeshift pistol_switch " +
+                "internal_springs internal_springs_improved trigger_group small_pistol_ammo_nl small_pistol_ammo_nl " +
+                "small_pistol_ammo_nl small_pistol_ammo_nl small_pistol_ammo small_pistol_ammo small_pistol_ammo " +
+                "small_pistol_ammo small_pistol_ammo_p small_pistol_ammo_p small_pistol_ammo_p small_pistol_ammo_p",
         ["CreateMercGunSeller"] =
-            "mag_10mm mag_10mm_high mag_10mm_ext laser rds silencer internal_springs internal_springs_improved " +
-            "trigger_group match_barrel pistol_switch ammo_display grip_gel heavy_pistol_ammo_nl heavy_pistol_ammo_nl " +
-            "heavy_pistol_ammo_nl heavy_pistol_ammo_nl heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo " +
-            "heavy_pistol_ammo heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p",
+            StockBuild.Restocked
+                ? "mag_10mm mag_10mm_high mag_10mm_ext laser rds silencer barrel internal_springs internal_springs_improved " +
+                "trigger_group match_barrel pistol_switch ammo_display grip_gel scope_compact heavy_pistol_ammo_nl " +
+                "heavy_pistol_ammo_nl heavy_pistol_ammo_nl heavy_pistol_ammo_nl heavy_pistol_ammo heavy_pistol_ammo " +
+                "heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p " +
+                "heavy_pistol_ammo_p shotgun_ammo_nl shotgun_ammo_nl shotgun_ammo shotgun_ammo shotgun_ammo_p " +
+                "shotgun_ammo_p grenade_ammo_nl grenade_ammo_nl grenade_ammo grenade_ammo grenade_ammo_p grenade_ammo_p " +
+                "grenade_ammo_s grenade_ammo_s"
+                : "mag_10mm mag_10mm_high mag_10mm_ext laser rds silencer internal_springs internal_springs_improved " +
+                "trigger_group match_barrel pistol_switch ammo_display grip_gel heavy_pistol_ammo_nl heavy_pistol_ammo_nl " +
+                "heavy_pistol_ammo_nl heavy_pistol_ammo_nl heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo " +
+                "heavy_pistol_ammo heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p",
         ["CreateULGunSeller"] =
-            "mag_10mm mag_10mm_high mag_10mm_ext mag_10mm_smg mag_10mm_smg_high laser laser2 rds silencer silencer2 " +
-            "compensator internal_springs internal_springs_improved trigger_group match_barrel pistol_switch ammo_display " +
-            "grip_gel heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo_p " +
-            "heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p",
+            StockBuild.Restocked
+                ? "mag_10mm mag_10mm_high mag_10mm_ext mag_10mm_smg mag_10mm_smg_high laser laser2 rds silencer barrel " +
+                "silencer2 compensator internal_springs internal_springs_improved trigger_group match_barrel pistol_switch " +
+                "ammo_display grip_gel scope_compact scope_variable sight_ar_reflex heavy_pistol_ammo heavy_pistol_ammo " +
+                "heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p " +
+                "heavy_pistol_ammo_p shotgun_ammo shotgun_ammo shotgun_ammo_p shotgun_ammo_p grenade_ammo grenade_ammo " +
+                "grenade_ammo_p grenade_ammo_p grenade_ammo_s grenade_ammo_s"
+                : "mag_10mm mag_10mm_high mag_10mm_ext mag_10mm_smg mag_10mm_smg_high laser laser2 rds silencer silencer2 " +
+                "compensator internal_springs internal_springs_improved trigger_group match_barrel pistol_switch " +
+                "ammo_display grip_gel heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo heavy_pistol_ammo " +
+                "heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p heavy_pistol_ammo_p",
         ["CreateRevRaider"] =
-            "energy_credit_dis energy_credit_breeder turbo_booster_adv advanced_flux_agent module_extractor_advanced " +
-            "module_bay_expansion_kit random_performance_module random_quality_module random_efficiency_module " +
-            "random_overclock_module random_eco_module random_fineness_module blue_blood_bag common_electronic " +
-            "common_electronic printer_plastic printer_plastic glock_receiver smg small_raw_meat small_raw_meat " +
-            "small_raw_meat common_medical common_medical toilet_paper toothpaste shampoo birth_control_pill " +
-            "birth_control_pill birth_control_pill common_chemical restricted_chemical module_extractor",
+            StockBuild.Restocked
+                ? "energy_credit_dis energy_credit_breeder turbo_booster_adv module_programmer advanced_flux_agent " +
+                "module_extractor_advanced module_bay_expansion_kit random_performance_module random_quality_module " +
+                "random_efficiency_module random_overclock_module random_eco_module random_fineness_module blue_blood_bag " +
+                "common_electronic common_electronic printer_plastic printer_plastic glock_receiver smg small_raw_meat " +
+                "small_raw_meat small_raw_meat common_medical common_medical toilet_paper toothpaste shampoo " +
+                "birth_control_pill birth_control_pill birth_control_pill common_chemical restricted_chemical " +
+                "module_extractor"
+                : "energy_credit_dis energy_credit_breeder turbo_booster_adv advanced_flux_agent module_extractor_advanced " +
+                "module_bay_expansion_kit random_performance_module random_quality_module random_efficiency_module " +
+                "random_overclock_module random_eco_module random_fineness_module blue_blood_bag common_electronic " +
+                "common_electronic printer_plastic printer_plastic glock_receiver smg small_raw_meat small_raw_meat " +
+                "small_raw_meat common_medical common_medical toilet_paper toothpaste shampoo birth_control_pill " +
+                "birth_control_pill birth_control_pill common_chemical restricted_chemical module_extractor",
         ["CreateRetiredGunsmith"] =
-            "printer_chip_rds printer_chip_laser_sight printer_chip_silencer printer_chip_hatchet " +
-            "printer_chip_kitchen_cleaver printer_chip_pistol_double printer_chip_rds printer_chip_laser_sight " +
-            "printer_chip_silencer printer_chip_hatchet printer_chip_kitchen_cleaver printer_module_metal " +
-            "printer_module_melee_batch printer_module_cnc printer_chip_combat_knife printer_chip_combat_machete " +
-            "printer_chip_handmade_pistol_frame printer_chip_heavy_handmade_pistol_frame printer_chip_gun_part " +
-            "printer_chip_22_mag printer_chip_22_mag_ext printer_chip_22_mag_high printer_chip_10_mag " +
-            "printer_chip_10_mag_ext printer_chip_10_mag_high silencer2 laser2 compensator mag_10mm mag_22_high " +
-            "mag_10mm_high mag_10mm_ext internal_springs internal_springs_improved trigger_group match_barrel " +
-            "pistol_switch ammo_display grip_gel",
+            StockBuild.Restocked
+                ? "storage_bay_gun printer_chip_rds printer_chip_laser_sight printer_chip_silencer printer_chip_pistol_double " +
+                "printer_chip_rds printer_chip_laser_sight printer_chip_silencer printer_module_metal " +
+                "printer_module_melee_batch printer_module_cnc printer_chip_gun_part printer_chip_22_mag_ext " +
+                "printer_chip_10_mag_ext silencer2 laser2 compensator scope_compact scope_variable sight_ar_reflex mag_10mm " +
+                "mag_22_high mag_10mm_high mag_10mm_ext internal_springs internal_springs_improved trigger_group " +
+                "match_barrel pistol_switch ammo_display grip_gel"
+                : "printer_chip_rds printer_chip_laser_sight printer_chip_silencer printer_chip_hatchet " +
+                "printer_chip_kitchen_cleaver printer_chip_pistol_double printer_chip_rds printer_chip_laser_sight " +
+                "printer_chip_silencer printer_chip_hatchet printer_chip_kitchen_cleaver printer_module_metal " +
+                "printer_module_melee_batch printer_module_cnc printer_chip_combat_knife printer_chip_combat_machete " +
+                "printer_chip_handmade_pistol_frame printer_chip_heavy_handmade_pistol_frame printer_chip_gun_part " +
+                "printer_chip_22_mag printer_chip_22_mag_ext printer_chip_22_mag_high printer_chip_10_mag " +
+                "printer_chip_10_mag_ext printer_chip_10_mag_high silencer2 laser2 compensator mag_10mm mag_22_high " +
+                "mag_10mm_high mag_10mm_ext internal_springs internal_springs_improved trigger_group match_barrel " +
+                "pistol_switch ammo_display grip_gel",
         ["CreateRetiredFarmer"] =
             "farm_module_nutrifruit farm_module_dream_cap farm_module_kotton_loom farm_module_nightmare_cap " +
             "farm_module_fillerweed_production farm_module_hydroreed_filter farm_module_smuggler",
         ["CreateRetiredAquafarmer"] =
-            "ras livestock_feed_dispenser auto_butcher marking_pen kitchen_cleaver",
+            StockBuild.Restocked ? "" : "ras livestock_feed_dispenser auto_butcher marking_pen kitchen_cleaver",
         ["CreateRetiredRancher"] =
             "rat_growth rat_growth rat_litter rat_litter",
         ["CreateRetiredWaterMerchant"] =
@@ -564,11 +730,15 @@ internal static class StockCatalog
         ["CreateRetiredWinemaker"] =
             "wine_yeast_infinite",
         ["CreateRetiredJunker"] =
-            "flux_agent flux_agent flux_agent",
+            StockBuild.Restocked ? "" : "flux_agent flux_agent flux_agent",
         ["CreateRetiredChemist"] =
-            "storage_bay_chem evaporator_module_solvent_recovery restricted_chemical chem_scanner 1ml_dropper 5ml_dropper " +
-            "25ml_cylinder 50ml_cylinder 100ml_cylinder module_extractor water_filter water_filter kotton_fabric " +
-            "water_pitcher water_filter chem_module chem_module chem_module",
+            StockBuild.Restocked
+                ? "storage_bay_chem evaporator_module_solvent_recovery restricted_chemical chem_scanner 1ml_dropper " +
+                "5ml_dropper pipette 25ml_cylinder 50ml_cylinder 100ml_cylinder module_extractor water_filter water_filter " +
+                "kotton_fabric water_pitcher water_filter chem_module chem_module chem_module"
+                : "storage_bay_chem evaporator_module_solvent_recovery restricted_chemical chem_scanner 1ml_dropper " +
+                "5ml_dropper 25ml_cylinder 50ml_cylinder 100ml_cylinder module_extractor water_filter water_filter " +
+                "kotton_fabric water_pitcher water_filter chem_module chem_module chem_module",
         ["CreateFoodSurplusClient/large"] =
             "packedFoodTable packedFoodTable",
         ["CreateFoodSurplusClient/regular"] =

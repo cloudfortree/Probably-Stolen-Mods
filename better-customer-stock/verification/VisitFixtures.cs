@@ -54,6 +54,8 @@ internal sealed class VisitFixtures : IDisposable
         Prefix(typeof(LocHelper).GetMethod(nameof(LocHelper.GetLocalizedItem)), nameof(LocalizationKey));
         Prefix(typeof(TypeHelper).GetMethod(nameof(TypeHelper.GetTypeDisplayName)), nameof(TypeName));
         Prefix(typeof(NetworkUpgrade).GetMethod("IsWinemakerUnlocked"), nameof(ReturnFalse));
+        if (StockBuild.Restocked)
+            Prefix(typeof(NetworkUpgrade).GetMethod("IsRetiredGunsmithUnlocked"), nameof(ReturnFalse));
         Prefix(typeof(NetworkUpgrade).GetMethod("IsAquacultureIIUnlocked"), nameof(AquacultureTier));
         Prefix(typeof(NetworkUpgrade).GetMethod("IsJackson1Unlocked"), nameof(JacksonTierI));
         Prefix(typeof(NetworkUpgrade).GetMethod("IsJackson2Unlocked"), nameof(JacksonTierII));
@@ -204,8 +206,31 @@ internal sealed class VisitFixtures : IDisposable
         }
     }
 
-    internal string[] MaterialScavenger(int appearance, int quantity)
-        => Visit("scavGenericMaterialSeller", "AddScavMaterialStock", appearance, quantity, 45);
+    internal bool JacksonStock(bool visiting, int investment, string id, bool owned)
+    {
+        jacksonInvestment = investment;
+        store.playerLocation = visiting ? PlayerStore.PlayerLocation.IN_STORE : PlayerStore.PlayerLocation.INVENTOR;
+        client.identifier = "thief";
+        try
+        {
+            var stock = targets.Single(target => target.Rule.MethodName == "StocksWhileNotOwned").Method;
+            var inventory = new HashSet<string>();
+            if (owned)
+                inventory.Add(id);
+            return (bool)stock.Invoke(null, new object[] { id, inventory });
+        }
+        finally
+        {
+            store.playerLocation = PlayerStore.PlayerLocation.IN_STORE;
+            jacksonInvestment = 0;
+        }
+    }
+
+    internal string[] MaterialScavenger(int appearance, int quantity, int day = 1)
+    {
+        station.dayCounter = day;
+        return Visit("scavGenericMaterialSeller", "AddScavMaterialStock", appearance, quantity, 45);
+    }
 
     internal string[] Aquafarmer(bool advanced, int appearance, int seed)
     {

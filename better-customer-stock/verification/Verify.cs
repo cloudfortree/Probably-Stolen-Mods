@@ -47,6 +47,8 @@ internal static class Verify
         TestDefaultSelections(targets.Select(target => target.Rule).ToArray());
         TestSettings(targets);
         TestCustomerChanges(targets.Select(target => target.Rule));
+        if (StockBuild.Restocked)
+            TestRestockedUpgrade(targets.Select(target => target.Rule).ToArray());
         TestGlobalStockModes(targets.Select(target => target.Rule).ToArray());
         TestLanguageAdaptation(targets.Select(target => target.Rule));
         if (Environment.GetEnvironmentVariable("BETTER_CUSTOMER_STOCK_TEXT_AUDIT") is { Length: > 0 } auditPath)
@@ -331,6 +333,8 @@ internal static class Verify
         }
     }
 
+    private static int FullThiefStock => StockBuild.Restocked ? 27 : 26;
+
     private static List<StockPatches.Target> TestTargets()
     {
         var targets = new List<StockPatches.Target>();
@@ -365,7 +369,7 @@ internal static class Verify
                     continue;
                 expected++;
                 extra += marker == 'E' ? 1 : rule.MethodName == "RollButcherCount" ? 4
-                    : marker == 'A' || choice?.Kind is StockChoiceKind.Inspectable or StockChoiceKind.Appraisal
+                    : rule.UsesItemArgument || marker == 'A' || choice?.Kind is StockChoiceKind.Inspectable or StockChoiceKind.Appraisal
                         or StockChoiceKind.List or StockChoiceKind.Backpack ? 3 : 2;
                 if (choice?.Quota != null && choice.Kind is StockChoiceKind.List or StockChoiceKind.Range)
                     extra++;
@@ -387,7 +391,13 @@ internal static class Verify
                 char marker = site >= 0 ? rule.Draws[site] : '\0';
                 StockChoice? choice = site >= 0 ? rule.ChoiceFor(site) : null;
                 Type? extraInput = null;
-                if (marker == 'A')
+                if (rule.UsesItemArgument)
+                {
+                    Require(after.opcode == OpCodes.Ldarg_0, "the helper keeps the current stock identifier");
+                    extraInput = typeof(string);
+                    after = result[originals++];
+                }
+                else if (marker == 'A')
                 {
                     Require(after.opcode == OpCodes.Ldfld && ((FieldInfo)after.operand).FieldType == typeof(bool),
                         "advanced aquaculture condition still read from the original closure");
@@ -505,6 +515,38 @@ internal static class Verify
         var material = rules.Single(rule => rule.MethodName == "AddScavMaterialStock").Profiles.Single();
         var gunsmith = rules.Single(rule => rule.MethodName == "CreateGunsmith");
         var earlyVisits = rules.Where(rule => rule.BeforeVisit).ToArray();
+
+        var mixedStockConfig = CreateConfig();
+        var mixedStock = new StockSettings(mixedStockConfig, new[] { scav });
+        EnableAllCustomers(mixedStockConfig);
+        foreach (StockProfile profile in scav.Profiles)
+        {
+            SetConfig(mixedStockConfig, profile.Id + StockSettings.IndividualCategoriesSuffix, true);
+            var scavDraftLevels = new StockCategoryPositions("");
+            foreach (string item in new[] { "common_chemical", "wire", "kotton_seed", "system_module_corrupt" })
+                scavDraftLevels.Set(profile.Id, StockAxis.Quantity, item, 100);
+            SetConfig(mixedStockConfig, StockSettings.CategoryPositionsKey, scavDraftLevels.Save());
+            Require(mixedStock.ProductComparison(profile, StockAxis.Quantity, "common_chemical") == "+0.25 → +1 份"
+                && mixedStock.ProductComparison(profile, StockAxis.Appearance, "common_chemical") == "25% → 25%",
+                "the quantity preview marks additional units and the initial chance remains separate");
+            string chemicals = mixedStock.ProductProbabilityDetails(profile, StockAxis.Quantity, "common_chemical");
+            Require(chemicals.Contains("0.5 → 1.25 份") && chemicals.Contains("0 份 56.25% → 0%")
+                && chemicals.Contains("1 份 37.5% → 75%") && chemicals.Contains("2 份 6.25% → 25%")
+                && chemicals.Contains("<b>43.75%</b> → <b>100%</b>"), "two independent rolls determine the total quantity and carrying chance");
+            Require(mixedStock.ProductDetails(profile, StockAxis.Quantity, "common_chemical").Contains("0 份、1 份、2 份")
+                && mixedStock.ProductProbabilityDetails(profile, StockAxis.Quantity, "wire").Contains("2 份 2.25% → 15%"),
+                "the quantity tooltip and other goods use the same independent total");
+            Require(mixedStock.ProductComparison(profile, StockAxis.Quantity, "system_module_corrupt") == "+0.15 → +1 份"
+                && mixedStock.ProductProbabilityDetails(profile, StockAxis.Quantity, "system_module_corrupt")
+                    .Contains("2 份 2.25% → 15%"), "day-gated rolls combine after the stock unlocks");
+            string seeds = mixedStock.ProductProbabilityDetails(profile, StockAxis.Quantity, "kotton_seed");
+            Require(seeds.Contains("3 份 7.5% → 15%") && seeds.Contains("<b>15%</b> → <b>15%</b>"),
+                "an additional seed cannot appear without its initial batch");
+            scavDraftLevels.Set(profile.Id, StockAxis.Appearance, "common_chemical", 100);
+            SetConfig(mixedStockConfig, StockSettings.CategoryPositionsKey, scavDraftLevels.Save());
+            Require(mixedStock.ProductProbabilityDetails(profile, StockAxis.Quantity, "common_chemical").Contains("2 份 6.25% → 100%"),
+                "the two sliders at +100 guarantee two units");
+        }
 
         int described = 0;
         int classifications = 0;
@@ -765,14 +807,19 @@ internal static class Verify
         StockChoice shipment = settings.ChoicesFor(smuggler).Single();
         var levels = new int[shipment.Categories.Length];
         string smugglerHover = StockSettingsWindow.WithDetailHint(StockChoiceDetails.HoverSummary(smuggler, shipment));
-        Require(smugglerHover.Contains("生成 5 件货物") && smugglerHover.Contains("原版首次抽选时每种概率均为 16.67%")
+        Require(shipment.Quota!.Total == StoreClientListSupplier.HYPERTECH_SMUGGLER_STOCK_COUNT
+            && shipment.Categories.SequenceEqual((string[])AccessTools.Field(typeof(StoreClientListSupplier), "HYPERTECH_SMUGGLER_STOCK").GetValue(null)),
+            "the shipment quota and complete candidate list match the installed game");
+        Require(smugglerHover.Contains(StockBuild.Restocked ? "生成 6 件货物" : "生成 5 件货物")
+            && smugglerHover.Contains(StockBuild.Restocked ? "原版首次抽选时每种概率均为 14.29%" : "原版首次抽选时每种概率均为 16.67%")
             && smugglerHover.Contains("在超科技走私贩每次来访时，每种最多出现 1 件")
             && new[] { "超科技储藏区", "心智重编程器", "神经核心模组（无限制）" }.All(name => smugglerHover.Contains(name))
             && !smugglerHover.Split('\n').Contains("首次抽选"), "the smuggler hover explains first-roll numbers and the three goods in full sentences");
         string smugglerOdds = StockChoiceDetails.DescribeProbabilities(smuggler, shipment, levels, true);
         Require(StockChoiceDetails.DescribeReferenceWeights(smuggler, shipment, levels, null).StartsWith("首次抽选　")
             && smugglerOdds.Contains("下一次抽选的概率")
-            && smugglerOdds.Contains("<b>本次已抽中 超科技储藏区</b>\n电子元件（超科技）　20% → <b>20%</b>"),
+            && smugglerOdds.Contains("<b>本次已抽中 超科技储藏区</b>\n电子元件（超科技）　"
+                + (StockBuild.Restocked ? "16.67% → <b>16.67%</b>" : "20% → <b>20%</b>")),
             "the first-roll title accompanies its weights and later odds use the remaining pool");
         SetConfig(config, "default.appearance", 61);
         SetConfig(config, "default.appearance.enabled", true);
@@ -845,7 +892,9 @@ internal static class Verify
             Require(indices.Min() >= 0 && indices.Max() - indices.Min() == 1,
                 $"gun attachment variants appear together: {string.Join(", ", series)}");
         }
-        Require(settings.CategoriesFor(material, StockAxis.Quantity).ToHashSet().SetEquals(new[] { "scrap_metal", "printer_plastic", "wire", "flux_agent" })
+        Require(settings.CategoriesFor(material, StockAxis.Quantity).ToHashSet().SetEquals(StockBuild.Restocked
+            ? new[] { "scrap_metal", "printer_plastic", "wire", "flux_agent", "common_electronic" }
+            : new[] { "scrap_metal", "printer_plastic", "wire", "flux_agent" })
             && settings.CategoriesFor(material, StockAxis.Appearance).Contains("box_cutter")
             && !settings.CategoriesFor(material, StockAxis.Appearance).Contains("scrap_metal"), "material seller separates scrap count from box cutter appearance");
         Require(settings.CategoriesFor(gunsmith.Profiles[0], StockAxis.Appearance).Contains("handmade_pistol")
@@ -893,11 +942,11 @@ internal static class Verify
             && settings.CategoriesFor(profile, StockAxis.Quantity).Contains("chem_module")
             && settings.ChoicesFor(profile).Single().Id == "backpack"),
             "each independent investment stage has chemistry quantities and an off-site backpack group");
-        Require(inventor.AxisFor(inventor.Profiles[0], 65) == StockAxis.None && inventor.AxisFor(inventor.Profiles[1], 65) == StockAxis.None
-            && inventor.AxisFor(inventor.Profiles[2], 65) == StockAxis.Quantity && inventor.AxisFor(inventor.Profiles[0], 67) == StockAxis.Appearance,
+        Require(inventor.AxisFor(inventor.Profiles[0], StockRules.InventorSite(65)) == StockAxis.None && inventor.AxisFor(inventor.Profiles[1], StockRules.InventorSite(65)) == StockAxis.None
+            && inventor.AxisFor(inventor.Profiles[2], StockRules.InventorSite(65)) == StockAxis.Quantity && inventor.AxisFor(inventor.Profiles[0], StockRules.InventorSite(67)) == StockAxis.Appearance,
             "Jackson tier-specific chemistry extra calls and the ordinary chance use their proper axes");
-        Require(inventor.Categories[20].SequenceEqual(new[] { "desequencer", "blank_keycard" })
-            && inventor.Categories.Skip(21).Take(5).All(ids => ids.Length == 1 && ids[0].StartsWith("crypto_module_", StringComparison.Ordinal)),
+        Require(inventor.Categories[StockRules.InventorSite(20)].SequenceEqual(new[] { "desequencer", "blank_keycard" })
+            && inventor.Categories.Skip(StockRules.InventorSite(21)).Take(5).All(ids => ids.Length == 1 && ids[0].StartsWith("crypto_module_", StringComparison.Ordinal)),
             "Jackson's decoder and blank card share the bundle, and its chips use independent rolls");
         var oldJacksonConfig = CreateConfig();
         var oldJackson = (Dictionary<string, string>)AccessTools.Field(typeof(ModConfig), "rawValues").GetValue(oldJacksonConfig);
@@ -910,12 +959,12 @@ internal static class Verify
         oldJackson[StockSettings.CategoryPositionsKey] = "inventorOutsideInvestment1:selection:backpack/backpack_large=65";
         var sharedJackson = new StockSettings(oldJacksonConfig, new[] { inventor });
         var investment1 = inventor.Profiles[1];
-        Require(sharedJackson.Get(inventor, investment1, 68) == 100 && sharedJackson.Get(inventor, inventor.Profiles[2], 68) == 0
+        Require(sharedJackson.Get(inventor, investment1, StockRules.InventorSite(68)) == 100 && sharedJackson.Get(inventor, inventor.Profiles[2], StockRules.InventorSite(68)) == 0
             && sharedJackson.GetChoicePositions(investment1, inventor.Choices.Single())?[0] == 65
             && oldJacksonConfig.Get("inventorOutsideInvestment1.enabled") == null,
             "old in-shop levels and off-site backpack weights merge under the same tier switch");
         SetConfig(oldJacksonConfig, "inventorVisitInvestment1.enabled", false);
-        Require(sharedJackson.Get(inventor, investment1, 68) == 0
+        Require(sharedJackson.Get(inventor, investment1, StockRules.InventorSite(68)) == 0
             && sharedJackson.GetChoicePositions(investment1, inventor.Choices.Single()) == null,
             "turning a shared tier off disables both normal and backpack adjustments");
         var rancher = rules.Single(rule => rule.MethodName == nameof(StoreClientListSpec.CreateRetiredRancher));
@@ -1247,7 +1296,7 @@ internal static class Verify
         if (!StockRandom.HasNativePaging)
         {
             fixture.Thief(40, 100, 45);
-            Require(counter.Placed == 2 && counter.Unplaced == 24, "vanilla refuses or destroys overflow");
+            Require(counter.Placed == 2 && counter.Unplaced == FullThiefStock - 2, "vanilla refuses or destroys overflow");
         }
 
         var pagerHarmony = new Harmony(id + ".pager");
@@ -1268,7 +1317,7 @@ internal static class Verify
                 native.Reset();
                 counter.Capacity = 0;
                 fixture.Thief(40, 100, 45);
-                Require(native.Held.Length == 26 && pending.Count == 0 && counter.Unplaced == 0,
+                Require(native.Held.Length == FullThiefStock && pending.Count == 0 && counter.Unplaced == 0,
                     "native stock pages own the overflow even if the workshop pager is enabled");
                 native.Clear();
             }
@@ -1276,14 +1325,14 @@ internal static class Verify
             {
                 counter.Clear();
                 fixture.Thief(40, 100, 45);
-                Require(counter.Placed == 2 && counter.Unplaced == 0 && pending.Count == 24
+                Require(counter.Placed == 2 && counter.Unplaced == 0 && pending.Count == FullThiefStock - 2
                     && pending.Any(item => item.identifier.StartsWith("crate:")), "actual pager retains all excess stock");
 
                 AccessTools.Method(stock, "ForgetScene").Invoke(null, null);
                 counter.Clear();
                 counter.Capacity = 0;
                 fixture.Thief(40, 100, 45);
-                Require(counter.Placed == 0 && counter.Unplaced == 0 && pending.Count == 26
+                Require(counter.Placed == 0 && counter.Unplaced == 0 && pending.Count == FullThiefStock
                     && !pending.Any(item => item.identifier == "common_chemical" || item.identifier == "common_medical"),
                     "actual pager reserve prevents the native empty-stock fallback");
             }
@@ -1317,7 +1366,7 @@ internal static class Verify
         pager.Reset();
         Require(pager.Held.Length == 0, "native cleanup removes the previous visit's held items");
         fixture.Thief(40, 100, 45);
-        Require(counter.Unplaced == 0 && counter.Placed == 0 && pager.Held.Length == 26
+        Require(counter.Unplaced == 0 && counter.Placed == 0 && pager.Held.Length == FullThiefStock
             && pager.Held.Count(item => item.identifier.StartsWith("crate:")) == 1,
             "all offers retained without false empty-stock fallback when nothing fits on the front counter");
         Require(StoreClientInstance.IsCurrentClientStillHaveThingToSell(), "native trade sees hidden goods");
@@ -1336,7 +1385,7 @@ internal static class Verify
         counter.Capacity = 1;
         counter.ReserveCapacity = 1;
         fixture.Thief(40, 100, 45);
-        Require(pager.PageCount == 12 && pager.Held.Length == 11 && counter.Placed == 1 && counter.Unplaced == 14,
+        Require(pager.PageCount == 12 && pager.Held.Length == 11 && counter.Placed == 1 && counter.Unplaced == FullThiefStock - 12,
             "native 12-page limit and final discard still apply");
         fixture.Client.clientIntent = StoreClient.ClientIntent.BARTER;
         Require(!pager.IsPagingFor(false) && !pager.IsPagingFor(true), "native barter and gifts bypass stock pages");
@@ -1352,9 +1401,9 @@ internal static class Verify
         string[] low = fixture.Thief(40, -100, 45);
         string[] high = fixture.Thief(40, 100, 45);
         Require(low.Length == 1 && low[0].StartsWith("crate:"), "guaranteed random box at -100");
-        Require(high.Length == 26 && high.Count(item => item.StartsWith("crate:")) == 1
-            && high.Contains("turbo_booster_adv") && high.Contains("crypto_module_cmd"),
-            "all 25 optional offers and one box at +100");
+        Require(high.Length == FullThiefStock && high.Count(item => item.StartsWith("crate:")) == 1
+            && high.Contains("module_programmer") == StockBuild.Restocked && high.Contains("turbo_booster_adv") && high.Contains("crypto_module_cmd"),
+            "all optional offers and one box at +100");
         var config = VisitFixtures.ActiveConfig!;
         SetConfig(config, "default.enabled", false);
         Require(fixture.Thief(40, 100, 45).SequenceEqual(vanilla), "master switch restores the native visit and draw order");
@@ -1411,10 +1460,19 @@ internal static class Verify
         Require(fixture.Miner(30, 100) == fixture.Miner(30, 0), "unchecked ore keeps the native count rolls");
 
         SetConfig(config, StockSettings.CategoryKey, AllGoodsExcept("retired_aquafarmer:appearance:ras", "wanted2_return:quantity:small_raw_meat"));
-        int noRas = Enumerable.Range(0, 50).First(seed => !fixture.Aquafarmer(true, 0, seed).Contains("ras"));
-        string[] equipment = fixture.Aquafarmer(true, 100, noRas);
-        Require(!equipment.Contains("ras") && equipment.Contains("auto_butcher") && equipment.Contains("marking_pen"),
-            "aquaculture equipment uses individual masks at the verified shared helper call sites");
+        if (StockBuild.Restocked)
+        {
+            foreach (int position in new[] { -100, 0, 100 })
+                Require(fixture.Aquafarmer(true, position, 45).Contains("ras"),
+                    "the new fixed equipment stock is unaffected by legacy settings");
+        }
+        else
+        {
+            int noRas = Enumerable.Range(0, 50).First(seed => !fixture.Aquafarmer(true, 0, seed).Contains("ras"));
+            string[] equipment = fixture.Aquafarmer(true, 100, noRas);
+            Require(!equipment.Contains("ras") && equipment.Contains("auto_butcher") && equipment.Contains("marking_pen"),
+                "aquaculture equipment uses individual masks at the verified shared helper call sites");
+        }
         Require(fixture.Aquafarmer(false, -100, 45).Contains("ras"), "the original guaranteed equipment tier is preserved");
         Require(fixture.Butcher(1, 3, 100) == fixture.Butcher(1, 3, 0) && fixture.Butcher(0, 3, 100) == 3
             && fixture.Butcher(0, 2, -100) == 0, "butcher meat categories control separate native count ranges");
@@ -1446,9 +1504,31 @@ internal static class Verify
             Require(maximum.Length > minimum.Length, "bonus copies of the selected shipment");
         }
 
-        Require(fixture.MaterialScavenger(-100, -100).SequenceEqual(new[] { "scrap_metal" }), "guaranteed scrap minimum");
+        if (StockBuild.Restocked)
+        {
+            foreach (var (day, plastic, plasticRolls, scrap, scrapRolls, parts) in new[]
+                { (14, 2, 3, 1, 4, 0), (15, 3, 3, 2, 4, 1), (40, 4, 4, 4, 6, 2), (75, 5, 5, 6, 8, 3) })
+            {
+                string[] floor = fixture.MaterialScavenger(-100, -100, day);
+                string[] raised = fixture.MaterialScavenger(-100, 100, day);
+                Require(floor.Length == plastic + scrap + parts
+                    && floor.Count(item => item == "scrap_metal") == scrap
+                    && floor.Count(item => item == "printer_plastic") == plastic
+                    && floor.Count(item => item == "common_electronic") == parts, "daily material guarantees stay native");
+                Require(raised.Count(item => item == "scrap_metal") == scrap + scrapRolls
+                    && raised.Count(item => item == "printer_plastic") == plastic + plasticRolls
+                    && raised.Count(item => item == "common_electronic") == parts + 1, "only the tier's additional draws change");
+            }
+            SetConfig(config, StockSettings.CategoryKey, AllGoodsExcept("scavGenericMaterialSeller:quantity:scrap_metal"));
+            Require(fixture.MaterialScavenger(-100, 100).Count(item => item == "scrap_metal")
+                    == fixture.MaterialScavenger(-100, -100).Count(item => item == "scrap_metal"),
+                "the shared material helper respects independent item exclusions");
+            SetConfig(config, StockSettings.CategoryKey, StockCategoryMask.AllChecked);
+        }
+        else
+            Require(fixture.MaterialScavenger(-100, -100).SequenceEqual(new[] { "scrap_metal" }), "guaranteed scrap minimum");
         string[] quantities = fixture.MaterialScavenger(-100, 100);
-        Require(quantities.Count(id => id == "scrap_metal") == 5 && quantities.Count(id => id == "printer_plastic") == 2
+        Require(quantities.Count(id => id == "scrap_metal") == 5 && quantities.Count(id => id == "printer_plastic") == (StockBuild.Restocked ? 5 : 2)
             && quantities.Count(id => id == "wire") == 1 && quantities.Count(id => id == "flux_agent") == 1
             && !quantities.Contains("box_cutter"), "quantity adjusts additional independent stock slots");
         string[] appearances = fixture.MaterialScavenger(100, -100);
@@ -1457,6 +1537,29 @@ internal static class Verify
         Require(fixture.Scavenger("scavGeneral", -100).SequenceEqual(fixture.Scavenger("eleanor6", -100))
             && fixture.Scavenger("scavGeneral", -100).SequenceEqual(fixture.Scavenger("eleanorScav", -100)),
             "Eleanor visits execute the same changed stock rule");
+        var regularScav = StockRules.Methods.Single(method => method.MethodName == nameof(StoreClientList.AddScavGeneralStock));
+        var scavLevels = new StockCategoryPositions("");
+        foreach (var (items, site) in regularScav.Categories.Select((items, site) => (items, site)))
+        {
+            StockAxis axis = regularScav.AxisFor(regularScav.Profiles[0], site);
+            foreach (string stockId in items)
+                scavLevels.Set("scavGeneral", axis, stockId, stockId == "common_chemical" ? 100 : -100);
+        }
+        SetConfig(config, "scavGeneral" + StockSettings.IndividualCategoriesSuffix, true);
+        SetConfig(config, StockSettings.CategoryPositionsKey, scavLevels.Save());
+        Require(fixture.Scavenger("scavGeneral", 0).Count(item => item == "common_chemical") == 2,
+            "the native visit offers both chemical units when both rolls succeed");
+        if (StockBuild.Restocked)
+        {
+            scavLevels.Set("scavGeneral", StockAxis.Appearance, "glass_cullet", 100);
+            scavLevels.Set("scavGeneral", StockAxis.Quantity, "glass_cullet", 100);
+            SetConfig(config, StockSettings.CategoryPositionsKey, scavLevels.Save());
+            string[] expanded = fixture.Scavenger("scavGeneral", 0);
+            Require(expanded.Count(item => item == "glass_cullet") == 3 && expanded.Count(item => item == "common_chemical") == 2,
+                "new glass rolls and the existing chemical rolls are independent");
+        }
+        SetConfig(config, StockSettings.CategoryPositionsKey, "");
+        SetConfig(config, "scavGeneral" + StockSettings.IndividualCategoriesSuffix, false);
         if (StockRandom.HasNativePaging)
         {
             Require(fixture.MedicalScavenger(false).Contains("fixture_random_injector"),
@@ -1551,17 +1654,28 @@ internal static class Verify
         SetConfig(config, "inventorVisitInvestment1.quantity", 100);
         SetConfig(config, StockSettings.CategoryPositionsKey,
             "inventor:quantity:chem_module=100,inventorVisitInvestment2:quantity:chem_module=-100");
-        Require(fixture.JacksonChemistryRoll(true, 0, 68) && !fixture.JacksonChemistryRoll(true, 2, 65)
-            && !fixture.JacksonChemistryRoll(false, 2, 65)
-            && fixture.JacksonChemistryRoll(true, 1, 68) && fixture.JacksonChemistryRoll(false, 1, 68),
+        Require(fixture.JacksonChemistryRoll(true, 0, StockRules.InventorSite(68)) && !fixture.JacksonChemistryRoll(true, 2, StockRules.InventorSite(65))
+            && !fixture.JacksonChemistryRoll(false, 2, StockRules.InventorSite(65))
+            && fixture.JacksonChemistryRoll(true, 1, StockRules.InventorSite(68)) && fixture.JacksonChemistryRoll(false, 1, StockRules.InventorSite(68)),
             "Jackson uses the same adjustment in both locations, with separate investment stages");
+        if (StockBuild.Restocked)
+        {
+            SetConfig(config, StockSettings.CategoryPositionsKey,
+                "inventor:appearance:repackager=100,inventor:appearance:printer=-100,inventorVisitInvestment2:appearance:repackager=-100");
+            foreach (bool visit in new[] { false, true })
+                Require(fixture.JacksonStock(visit, 0, "repackager", true)
+                    && !fixture.JacksonStock(visit, 0, "printer", true)
+                    && !fixture.JacksonStock(visit, 2, "repackager", true)
+                    && fixture.JacksonStock(visit, 2, "repackager", false),
+                    "Jackson's shared helper preserves the unowned guarantee and separates items, investments and locations");
+        }
 
         SetConfig(config, StockSettings.CategoryPositionsKey,
             "inventor:selection:backpack/backpack_large=100,inventor:selection:backpack/backpack_medium=-100,hypertech_smuggler:selection:shipment/hypertech_bay=100");
         Require(fixture.JacksonBackpackRoll(60, 0) && !fixture.JacksonBackpackRoll(78, 1, "backpack_large")
             && fixture.JacksonBackpackRoll(190, 2, "backpack_large"), "outdoor selection keeps the original stock eligibility");
         string[] hypertech = fixture.Hypertech(45);
-        Require(hypertech.Length == 5 && hypertech[0] == "hypertech_bay" && hypertech.Count(id => id == "hypertech_bay") == 1,
+        Require(hypertech.Length == StoreClientListSupplier.HYPERTECH_SMUGGLER_STOCK_COUNT && hypertech[0] == "hypertech_bay" && hypertech.Count(id => id == "hypertech_bay") == 1,
             "one-per-visit offers are removed from the native pool even when forced");
 
         TestTableChoices(config);
@@ -1588,10 +1702,11 @@ internal static class Verify
 
         Positions();
         string[][] vanilla = seeds.Select(fixture.Hypertech).ToArray();
-        Require(vanilla.All(visit => visit.Length == 5), "the native shipment has five slots");
+        int slots = shipment.Quota!.Total;
+        Require(vanilla.All(visit => visit.Length == slots), "the native shipment size matches the quota");
         double[] equalWeights = Enumerable.Repeat(1d, shipment.Categories.Length).ToArray();
         var settingsForFirst = new int[equalWeights.Length];
-        foreach (var (level, nonLinear, linear) in new[] { (-100, 0d, 0d), (-50, 0.0625, 1d / 11), (50, 0.375, 7d / 12), (100, 1d, 1d) })
+        foreach (var (level, nonLinear, linear) in new[] { (-100, 0d, 0d), (-50, 1d / (3 * slots + 1), 1d / (2 * slots + 1)), (50, 3d / (slots + 3), 0.5 + 0.5 / (slots + 1)), (100, 1d, 1d) })
         {
             settingsForFirst[0] = level;
             Require(Math.Abs(StockCurve.ChoiceWeights(equalWeights, settingsForFirst)![0] - nonLinear) < 1e-10
@@ -1602,16 +1717,16 @@ internal static class Verify
         string savedWeight = $"{smuggler}:selection:{shipment.Id}/{turbo}=100";
         Positions(exact, savedWeight);
         Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(vanilla[seed])), "blank quantities ignore stored sliders and preserve native seeded output");
-        Positions(exact, savedWeight, Count(smuggler, shipment.Id, electronics, 5));
-        Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(Enumerable.Repeat(electronics, 5))), "five specified electronics fill the shipment");
-        Positions(exact, savedWeight, Count(smuggler, shipment.Id, electronics, 4), Count(smuggler, shipment.Id, turbo, 1));
-        Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(Enumerable.Repeat(electronics, 4).Append(turbo))),
-            "exact quantities give four electronics and one turbo on every visit");
+        Positions(exact, savedWeight, Count(smuggler, shipment.Id, electronics, slots));
+        Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(Enumerable.Repeat(electronics, slots))), "specified electronics fill the shipment");
+        Positions(exact, savedWeight, Count(smuggler, shipment.Id, electronics, slots - 1), Count(smuggler, shipment.Id, turbo, 1));
+        Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(Enumerable.Repeat(electronics, slots - 1).Append(turbo))),
+            "exact quantities give all electronics except one turbo on every visit");
         Require(settings.GetChoicePositions(smugglerProfile, shipment) == null, "the saved weight is inactive in exact mode");
         Require(settings.CustomerChanges().Any(change => change.Profile == smugglerProfile && change.Status == StockChangeStatus.Effective
             && change.Lines.Contains("<color=#D1C8A5>特殊商品设置 · 货物 · 指定数量</color>")
             && change.Lines.Any(line => line.Contains(StockAllocation.ModeLabel))
-            && change.Lines.Any(line => line.Contains(StockCatalog.Name(electronics)) && line.Contains(StockAllocation.DescribeCount(4)))),
+            && change.Lines.Any(line => line.Contains(StockCatalog.Name(electronics)) && line.Contains(StockAllocation.DescribeCount(slots - 1)))),
             "the overview labels the effective mode and quantities");
         Require(settings.CustomerChanges().Any(change => change.Profile == smugglerProfile && change.Status == StockChangeStatus.Superseded
             && change.Lines.Any(line => line.Contains(StockCatalog.Name(turbo)) && line.Contains("+100"))),
@@ -1620,7 +1735,7 @@ internal static class Verify
             new StockCategoryPositions(string.Join(",", new[] { exact, Count(smuggler, shipment.Id, electronics, 3) })));
         Require(settings.AllocationError(draft) == null && settings.CustomerChanges(draft).Any(change =>
             change.Profile == smugglerProfile && change.Status == StockChangeStatus.Pending
-            && change.Lines.Any(line => line.Contains(StockAllocation.DescribeCount(4) + " → " + StockAllocation.DescribeCount(3)))),
+            && change.Lines.Any(line => line.Contains(StockAllocation.DescribeCount(slots - 1) + " → " + StockAllocation.DescribeCount(3)))),
             "the overview uses current draft quantities while native stock uses the applied values");
         draft.Positions.Set(smuggler, StockAxis.Allocation, shipment.Key(Array.IndexOf(shipment.Categories, bay)), 3);
         Require(settings.AllocationError(draft)?.Contains(StockCatalog.Name(bay)) == true, "apply rejects a draft above an item limit");
@@ -1628,20 +1743,20 @@ internal static class Verify
         Require(seeds.All(seed =>
         {
             string[] visit = fixture.Hypertech(seed);
-            return visit.Length == 5 && visit[0] == bay && visit.Count(id => id == electronics) == 2
+            return visit.Length == slots && visit[0] == bay && visit.Count(id => id == electronics) == 2
                 && !visit.Contains(turbo) && shipment.Quota!.SingleUnit.All(id => visit.Count(item => item == id) <= 1);
         }), "capped items come first and only blank candidates can fill remaining slots");
         var mixed = settings.Allocation(smugglerProfile, shipment);
-        Require(mixed.FixedCount == 3 && mixed.Remaining == 2
+        Require(mixed.FixedCount == 3 && mixed.Remaining == slots - 3
             && StockChoiceDetails.AllocationDetails(smugglerProfile, shipment, mixed,
                 branch => settings.StockCount(smugglerProfile, shipment, branch), true).Contains(StockAllocation.DescribeCount(0)),
             "mixed exact detail renders total, remaining, and exclusion");
         Positions(exact, Count(smuggler, shipment.Id, bay, 2));
         Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(vanilla[seed])), "invalid persisted quantities safely use the native visit");
-        Positions(savedWeight, Count(smuggler, shipment.Id, electronics, 4));
-        Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(turbo, 5)), "switching off exact quantities restores previous weights");
+        Positions(savedWeight, Count(smuggler, shipment.Id, electronics, slots - 1));
+        Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(turbo, slots)), "switching off exact quantities restores previous weights");
         Require(settings.CustomerChanges().Any(change => change.Profile == smugglerProfile && change.Status == StockChangeStatus.Superseded
-            && change.Lines.Any(line => line.Contains(StockCatalog.Name(electronics)) && line.Contains(StockAllocation.DescribeCount(4)))),
+            && change.Lines.Any(line => line.Contains(StockCatalog.Name(electronics)) && line.Contains(StockAllocation.DescribeCount(slots - 1)))),
             "weight mode supersedes previously specified quantities");
         SetConfig(config, smuggler + StockSettings.SpecialGoodsEnabledSuffix, false);
         var disabledGroup = settings.CustomerChanges().Where(change => change.Profile == smugglerProfile).ToArray();
@@ -1652,10 +1767,10 @@ internal static class Verify
         Require(fixture.Hypertech(0).SequenceEqual(vanilla[0]), "ordinary category activation leaves special goods on the native path");
         SetConfig(config, StockSettings.AllStockCategoriesKey, false);
         SetConfig(config, StockSettings.AllSpecialGoodsKey, true);
-        Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(turbo, 5)),
+        Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(turbo, slots)),
             "global special goods activation enables the weights with the customer switch off");
-        Positions(exact, Count(smuggler, shipment.Id, electronics, 5));
-        Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(electronics, 5)),
+        Positions(exact, Count(smuggler, shipment.Id, electronics, slots));
+        Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(electronics, slots)),
             "global special goods activation honors exact quantities");
         SetConfig(config, StockSettings.AllSpecialGoodsKey, false);
         Require(fixture.Hypertech(0).SequenceEqual(vanilla[0])
@@ -2081,6 +2196,77 @@ internal static class Verify
             && reopened.Get(StockSettings.AllStockCategoriesKey) is ConfigEntry<bool> { Value: true },
             "reopening the saved configuration respects independent global settings");
         Console.WriteLine("PASS special goods migration and independent stock category settings.");
+    }
+
+    private static void TestRestockedUpgrade(StockMethod[] rules)
+    {
+        const string selected = "thief:appearance:eng_keycard=85,scavGeneral:quantity:common_chemical=65";
+        const string retired = "retired_junker:quantity:flux_agent,retired_aquafarmer:appearance:ras,"
+            + "scavGenericMaterialSeller:appearance:printer_plastic,scavGenericMaterialSeller:appearance:common_electronic,"
+            + "thief:selection:crate/removed,hypertech_smuggler:allocation:shipment/removed";
+        var obsolete = retired.Split(',').Select(key => key + "=97").ToArray();
+        var old = new Dictionary<string, string>
+        {
+            ["thief.enabled"] = "true", ["thief.override"] = "true", ["thief.appearance"] = "40",
+            ["thief" + StockSettings.IndividualCategoriesSuffix] = "true",
+            ["scavGeneral" + StockSettings.IndividualCategoriesSuffix] = "true",
+            [StockSettings.CategoryPositionsKey] = selected
+        };
+        var expected = Load(old);
+        var legacy = new Dictionary<string, string>(old)
+        {
+            ["default.retired"] = "true",
+            ["retired_junker.enabled"] = "true", ["retired_junker.quantity"] = "96",
+            ["retired_aquafarmer.override"] = "true", ["retired_aquafarmer.appearance"] = "98",
+            ["retired_aquafarmer" + StockSettings.IndividualCategoriesSuffix] = "true",
+            [StockSettings.CategoryKey] = retired,
+            [StockSettings.CategoryPositionsKey] = selected + "," + string.Join(",", obsolete)
+        };
+        var restored = Load(legacy);
+        var draft = new StockSettings.Draft(key => key == "retired_junker.enabled" ? false : (bool?)null,
+            key => key == "retired_aquafarmer.appearance" ? 99 : (int?)null, new StockCategoryMask(""),
+            new StockCategoryPositions(selected.Replace("=85", "=25")));
+        Require(Overview(expected, null).SequenceEqual(Overview(restored, null))
+            && Overview(expected, draft).SequenceEqual(Overview(restored, draft)),
+            "removed controls cannot leak into global, effective, pending, superseded, or inactive rows");
+        Require(restored.CustomerChanges(draft).Select(change => change.Status).Distinct().Count() == 4,
+            "the legacy check exercised all four parts of the overview");
+        var saved = (Dictionary<string, string>)AccessTools.Field(typeof(ModConfig), "rawValues").GetValue(restored.Config);
+        Require(legacy.All(entry => saved[entry.Key] == entry.Value), "unrecognized saved options remain intact");
+        Require(restored.Config.Get("retired_junker.enabled") == null
+            && restored.Config.Get("retired_aquafarmer.appearance") == null
+            && restored.Config.Get("retired_aquafarmer" + StockSettings.SpecialGoodsEnabledSuffix) != null,
+            "fixed stock loses obsolete controls while the fish selection remains available");
+        var thief = rules.Single(rule => rule.MethodName == nameof(StoreClientList.CreateThief));
+        var scav = rules.Single(rule => rule.MethodName == nameof(StoreClientList.AddScavGeneralStock));
+        var doctor = rules.Single(rule => rule.MethodName == nameof(StoreClientList.PlaceInventorInventory));
+        Require(restored.Get(thief, thief.Profiles[0], 10) == 85 && thief.Categories[10].Single() == "eng_keycard"
+            && restored.Get(thief, thief.Profiles[0], 5) == 0 && thief.Categories[5].Single() == "module_programmer",
+            "the extra thief draw does not inherit a pre-update category position");
+        Require(scav.Categories.Skip(18).Take(3).All(c => c.Single() == "glass_cullet")
+            && scav.Draws.Substring(18, 3) == "PQQ"
+            && restored.Get(scav, scav.Profiles[0], 18) == 0 && restored.Get(scav, scav.Profiles[0], 19) == 0,
+            "new glass draws start unselected in a positive mask");
+        Require(doctor.Categories.Skip(13).Take(3).Select(c => c.Single()).SequenceEqual(
+            new[] { "recycler", "hacked_blank_keycard", "programmable_printer_chip" })
+            && doctor.Categories[16].Single() == "fridge", "Jackson retains the pre-update item order after the new rolls");
+        Console.WriteLine("PASS pre-update settings, isolated new goods and obsolete keys hidden in all four overview sections.");
+
+        StockSettings Load(Dictionary<string, string> values)
+        {
+            var config = CreateConfig();
+            var raw = (Dictionary<string, string>)AccessTools.Field(typeof(ModConfig), "rawValues").GetValue(config);
+            foreach (var kv in values)
+                raw[kv.Key] = kv.Value;
+            if (values.ContainsKey("default.retired"))
+                config.Define("default.retired", false, StockSettings.GlobalSection, () => "Legacy");
+            return new StockSettings(config, rules);
+        }
+
+        static IEnumerable<string> Overview(StockSettings settings, StockSettings.Draft? pending)
+            => settings.GlobalChanges(pending).Select(change => change.Status + "/" + change.Line)
+                .Concat(settings.CustomerChanges(pending).SelectMany(change =>
+                    change.Lines.Select(line => change.Status + "/" + change.Profile.Id + "/" + line)));
     }
 
     private static void TestCustomerChanges(IEnumerable<StockMethod> rules)

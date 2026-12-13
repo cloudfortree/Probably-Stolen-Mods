@@ -12,7 +12,7 @@ internal static class StockProductDetails
     {
         var applicable = methods.Where(method => Sites(method, profile, axis, item) != 0).ToArray();
         string methodName = applicable[0].MethodName;
-        bool applied = StockProductPreview.HasEffect(applicable, profile, axis, item, position, linear);
+        bool applied = StockProductPreview.HasEffect(applicable, profile, axis, item, position, linear, totalQuantity: true);
         if (axis == StockAxis.Appearance)
         {
             var (original, modified) = StockProductPreview.Summarize(applicable, profile, axis, item, position, linear);
@@ -62,6 +62,12 @@ internal static class StockProductDetails
             => Line("这套报价包含 {0}。", "This offer contains {0}.", StockBarterDetails.OptionalContents(method, item)),
         (nameof(StoreClientList.CreateSecSurplusMerchant), "heavy_pistol_ammo") => Line("同时持有 {0}和 {1}时，另一批计入「货物数量」。",
             "When both the {0} and {1} are owned, the additional batch is covered under Stock Quantity.", WeaponPermit(1), WeaponPermit(2)),
+        ("RetiredChip", _) => Text("只调整原版的随机供货。已列入保底供货的芯片仍按原版提供。",
+            "Only random stock is adjusted. Guaranteed chips still follow the game's rules."),
+        (nameof(StoreClientListSpec.CreateRetiredGunsmith), "printer_module_metal" or "printer_module_cnc") when StockBuild.Restocked
+            => Text("所列概率未计入原版等待天数加成。", "The listed chances exclude the vanilla waiting time bonus."),
+        (nameof(StoreClientList.CreateSecSurplusMerchant), "heavy_pistol_ammo_nl") when StockBuild.Restocked
+            => Text("固定带 3 份，另按原版条件抽选。", "Three units are guaranteed, with additional rolls under vanilla conditions."),
         (nameof(StoreClientList.CreateSecSurplusMerchant), "heavy_pistol_ammo_nl") => Text("未持有武器许可证时，原版固定带 3 份。",
             "Vanilla guarantees 3 units when no weapon permit is owned."),
         (nameof(StoreClientList.PlaceInventorInventory), "desequencer") => Line("尚未持有时，抽中这批带 1 台{0}和 1 张{1}。持有后另抽 0–1 台。",
@@ -71,7 +77,7 @@ internal static class StockProductDetails
             "The initial bundle includes one card. Vanilla guarantees two cards once the {0} is owned.", StockCatalog.Name("desequencer")),
         (nameof(StoreClientList.PlaceInventorInventory), "mirage_projector") => Text("第 10 天起开放抽选，原版概率随天数提高。",
             "This roll unlocks on day 10. Its vanilla chance rises with the day count."),
-        (nameof(StoreClientList.PlaceInventorInventory), "storage_bay" or "machine_bay" or "furnace" or "fridge" or "water_purifier" or "moisture_farm")
+        ("StocksWhileNotOwned", _) or (nameof(StoreClientList.PlaceInventorInventory), "storage_bay" or "machine_bay" or "furnace" or "recycler" or "fridge" or "water_purifier" or "moisture_farm")
             => Text("满足供货条件且尚未持有时固定带 1 份。", "One unit is guaranteed when the stock conditions are met and the item is not yet owned."),
         (nameof(StoreClientList.PlaceSupplierInventory), _) => Text("原版抽选概率随天数增加。", "The vanilla chance rises with the day count."),
         (nameof(StoreClientListWanted.CreateWanted1Return), _) => Text("原版抽选概率随天数增加，第 65 天起固定带 1 份。",
@@ -136,12 +142,26 @@ internal static class StockProductDetails
                 return Line("{0}和 {1}只持有其一时为 0–2 份，其中最多 1 份受此项控制。两级都持有时为 0–4 份，其中最多 3 份受此项控制。",
                     "With either the {0} or the {1}, stock is 0–2 units and this setting affects up to one. With both permits, stock is 0–4 units and this setting affects up to three.",
                     WeaponPermit(1), WeaponPermit(2));
+            case ("AddScavStock", "scrap_metal"):
+                return Text("第 15 天前固定库存数量为 1 份，按 50% 连续独立抽选 4 次。每次抽中时库存数量增加 1 份。第 15、40、75 天起分别固定带 2、4、6 份，另抽 4、6、8 次。枪匠开局或解锁退休枪匠后另固定带 4 份。",
+                    "Before day 15, one unit is guaranteed plus four independent 50% rolls for one extra unit each. From days 15, 40 and 75 the guarantee rises to 2, 4 and 6 units with 4, 6 and 8 rolls. The Gunsmith start or unlocking the retired gunsmith adds four guaranteed units.");
+            case ("AddScavStock", "printer_plastic"):
+                return Text("初始固定带 2 份，另抽 3 次。第 15、40、75 天起分别固定带 3、4、5 份，另抽 3、4、5 次。枪匠开局或解锁退休枪匠后另固定带 4 份。概率明细以下层区声望 0 为例。",
+                    "Starts at two guaranteed units and three rolls. From days 15, 40 and 75 the guarantees are 3, 4 and 5 with 3, 4 and 5 rolls. The Gunsmith start or unlocking the retired gunsmith adds four guaranteed units. Details use Lower Levels reputation 0.");
+            case ("AddScavStock", "common_electronic"):
+                return Text("初始无固定库存，第 15、40、75 天起分别固定带 1、2、3 份。另按 80% 抽选 1 份。",
+                    "Starts with no guaranteed units. From days 15, 40 and 75, one, two and three units are guaranteed, plus an independent 80% roll for one extra unit.");
+            case (nameof(StoreClientList.CreateSecSurplusMerchant), "heavy_pistol_ammo_nl") when StockBuild.Restocked:
+                return Line("固定带 3 份。持有 {0}时另抽 0–2 份，其中最多 1 份受此项控制。",
+                    "Three units are guaranteed. With a {0}, 0–2 more units can appear. This setting controls at most one.", WeaponPermit(1));
             case (nameof(StoreClientList.CreateSecSurplusMerchant), "heavy_pistol_ammo_nl"):
                 return Line("持有 {0}时为 0–2 份，其中最多 1 份受此项控制。未持有武器许可证时固定带 3 份。",
                     "With a {0}, stock is 0–2 units and this setting affects up to one. With no weapon permit, three units are guaranteed.",
                     WeaponPermit(1));
             case (nameof(StoreClientList.CreateSecSurplusMerchant), "stun_gun" or "tazer"):
                 return "";
+            case (nameof(StoreClientList.CreateSecSurplusMerchant), "pink_injector") when StockBuild.Restocked:
+                return Text("另固定带 1 份。", "One extra unit is guaranteed.");
             case (nameof(StoreClientList.CreateSecSurplusMerchant), "pink_injector"):
                 return Text("未持有武器许可证时另固定带 1 份。", "An extra unit is guaranteed when no weapon permit is owned.");
             case (nameof(StoreClientListSurplus.CreateFoodSurplusClient), "packedFoodTable"):
@@ -162,11 +182,14 @@ internal static class StockProductDetails
             || methodName == nameof(StoreClientListBarter.CreateScavBarter)
                 ? Text("适用于抽中相应货单时。", "Applies when the corresponding stock set is rolled.") : "";
         string initial = fixedCount > 0 ? GuaranteedStock(fixedCount) : "";
-        bool hasAppearance = Sites(method, profile, StockAxis.Appearance, item) != 0;
+        int initialRolls = Sites(method, profile, StockAxis.Appearance, item);
+        bool hasAppearance = initialRolls != 0;
         if (hasAppearance)
-            initial = Lines(initial, Line("首次出货抽选可生成 {0}。", "The initial stock roll can generate {0}.",
-                StockRange(0, AppearanceBatchSize(methodName, item))));
+            initial = Lines(initial, Line("出货概率组的抽选可生成 {0}。", "Rolls under Stock Chance can generate {0}.",
+                StockRange(0, initialRolls * AppearanceBatchSize(methodName, item))));
         string bonus = fixedCount > 0 || hasAppearance ? RolledIncrease(StockRange(0, extra)) : RolledStock(StockRange(0, extra));
+        if (methodName == nameof(StoreClientList.AddScavGeneralStock) && item == "kotton_seed")
+            bonus = Lines(bonus, Text("首批抽中后，才抽选追加份数。", "The additional roll occurs only if the initial batch is rolled."));
         if (methodName == nameof(StoreClientListSupplier.AddScavMaterialStock) && item == "scrap_metal")
         {
             var chances = Enumerable.Range(0, method.Draws.Length).Where(site =>
@@ -182,7 +205,10 @@ internal static class StockProductDetails
         else if (methodName == nameof(StoreClientListSurplus.CreateMedicalSurplusClient) && item != "bandage_item"
             || methodName == nameof(StoreClientListSurplus.CreateMaterialSurplusClient) && item == "common_electronic")
             bonus = Lines(bonus, Text("适用于严重过剩时。", "Applies during a severe surplus."));
-        return Lines(source, initial, bonus);
+        string scope = hasAppearance
+            ? Text("货物数量档位只调整追加抽选。首次出货按「出货概率」的设置抽选。",
+                "Stock Quantity adjusts the additional rolls. The initial stock rolls use the Stock Chance settings.") : "";
+        return Lines(source, initial, bonus, scope);
 
         string NativeCount()
         {

@@ -36,6 +36,8 @@ internal static class StockProductPreview
         internal string[] AlternativeConditions = Array.Empty<string>();
         internal string Scope = "";
         internal (Scenario Low, Scenario High)? Variation;
+        internal bool HasSeparateInitialRoll;
+        internal bool InitialRollRequired;
 
         internal Scenario(string condition, int fixedCount, params Term[] terms)
             : this(condition.Length == 0 ? Array.Empty<string>() : new[] { condition }, fixedCount, terms)
@@ -51,18 +53,22 @@ internal static class StockProductPreview
 
         internal Scenario WithRequirements(params string[] conditions)
             => new Scenario(conditions.Concat(RequiredConditions).Distinct().ToArray(), Fixed, Terms)
-            { AlternativeConditions = AlternativeConditions, Scope = Scope, Variation = Variation };
+            { AlternativeConditions = AlternativeConditions, Scope = Scope, Variation = Variation,
+                HasSeparateInitialRoll = HasSeparateInitialRoll, InitialRollRequired = InitialRollRequired };
 
         internal Scenario WithVariation(Scenario low, Scenario high)
             => new Scenario(RequiredConditions, Fixed, Terms)
-            { AlternativeConditions = AlternativeConditions, Scope = Scope, Variation = (low, high) };
+            { AlternativeConditions = AlternativeConditions, Scope = Scope, Variation = (low, high),
+                HasSeparateInitialRoll = HasSeparateInitialRoll, InitialRollRequired = InitialRollRequired };
 
         internal (int Min, double[] Mass) Distribution(bool modified, bool linear)
         {
             int min = Fixed;
             double[] mass = { 1 };
-            foreach (Term term in Terms)
+            int start = InitialRollRequired ? 1 : 0;
+            for (int index = start; index < Terms.Length; index++)
             {
+                Term term = Terms[index];
                 double[] roll = term.Draw.Distribution(modified ? term.Position : 0, linear);
                 for (int draw = 0; draw < term.Repeats; draw++)
                 {
@@ -74,6 +80,17 @@ internal static class StockProductPreview
                     min += term.Draw.Minimum;
                 }
             }
+            if (InitialRollRequired)
+            {
+                Term initial = Terms[0];
+                double[] roll = initial.Draw.Distribution(modified ? initial.Position : 0, linear);
+                int firstStock = initial.Draw.Maximum + min - Fixed;
+                var total = new double[firstStock + mass.Length];
+                total[0] = roll[0];
+                for (int index = 0; index < mass.Length; index++)
+                    total[firstStock + index] += roll[initial.Draw.Maximum] * mass[index];
+                return (Fixed, total);
+            }
             return (min, mass);
         }
     }
@@ -83,7 +100,7 @@ internal static class StockProductPreview
     {
         var rows = new List<string> { ProbabilityComparison };
         bool offer = methods.Any(method => method.BarterOfferCounts.HasValue);
-        foreach (Scenario scenario in ApplicableScenarios(methods, profile, axis, item, position))
+        foreach (Scenario scenario in ApplicableScenarios(methods, profile, axis, item, position, totalQuantity: true))
         {
             var (min, original) = scenario.Distribution(false, linear);
             var (_, modified) = scenario.Distribution(true, linear);
@@ -110,18 +127,22 @@ internal static class StockProductPreview
                 .Select(entry => $"{StockAmount(min + entry.index)} "
                     + Change(entry.probability, modified[entry.index]) + AppliedIfChanged(entry.probability, modified[entry.index])));
             string expected = StockAmount("", $"{Number(Expected(min, original))} → {Number(Expected(min, modified))}");
-            rows.Add(title + separator + ExpectedStock(expected) + "\n" + outcomes);
+            string carrying = scenario.HasSeparateInitialRoll
+                ? "\n" + Line("至少携带 1 份的概率 <b>{0}</b> → <b>{1}</b>", "Chance of bringing at least one unit <b>{0}</b> → <b>{1}</b>",
+                    Percent(min == 0 ? 1 - original[0] : 1), Percent(min == 0 ? 1 - modified[0] : 1)) : "";
+            rows.Add(title + separator + ExpectedStock(expected) + "\n" + outcomes + carrying);
         }
         return rows.Count > 1 ? string.Join("\n\n", rows)
             : Text("这项抽选的原版概率取决于供货条件。", "The vanilla probability depends on the stock conditions.");
     }
 
     internal static bool HasEffect(IReadOnlyList<StockMethod> methods, StockProfile profile, StockAxis axis,
-        string item, PositionReader position, bool linear, PositionReader? reference = null)
+        string item, PositionReader position, bool linear, PositionReader? reference = null, bool totalQuantity = false)
     {
-        var current = ApplicableScenarios(methods, profile, axis, item, position);
+        var current = ApplicableScenarios(methods, profile, axis, item, position, totalQuantity: totalQuantity);
         return reference == null ? current.Any(scenario => Differs(scenario, scenario))
-            : current.Zip(ApplicableScenarios(methods, profile, axis, item, reference), Differs).Any(changed => changed);
+            : current.Zip(ApplicableScenarios(methods, profile, axis, item, reference, totalQuantity: totalQuantity), Differs)
+                .Any(changed => changed);
 
         bool Differs(Scenario actual, Scenario original)
         {
@@ -148,7 +169,7 @@ internal static class StockProductPreview
     internal static (string Original, string Modified) Summarize(IReadOnlyList<StockMethod> methods,
         StockProfile profile, StockAxis axis, string item, PositionReader position, bool linear)
     {
-        Scenario? baseline = ReferenceScenarios(methods, profile, axis, item, position).FirstOrDefault();
+        Scenario? baseline = ReferenceScenarios(methods, profile, axis, item, position, totalQuantity: true).FirstOrDefault();
         if (baseline == null)
             return ("", "");
 
@@ -179,6 +200,14 @@ internal static class StockProductPreview
                     hit, FormatRange((1 - probability.High, 1 - probability.Low), value => Percent(value)));
             string expected = axis == StockAxis.Appearance ? "" : Text("", " ") + ExpectedStock(
                 StockAmount(item, FormatRange(MeasureRange(baseline, scenario => Expected(scenario, modified, linear)), Number))) + Text("。", ".");
+            if (baseline.HasSeparateInitialRoll)
+            {
+                double[] mass = baseline.Distribution(modified, linear).Mass;
+                return Line("{0}合计生成 <b>{1}</b> 的概率依次为 <b>{2}</b>。",
+                    "The probabilities for a total of <b>{1}</b> are <b>{2}</b>, respectively.", prefix,
+                    JoinList(counts.Select(index => StockAmount(item, (min + index).ToString(CultureInfo.InvariantCulture)))),
+                    JoinList(counts.Select(index => Percent(mass[index])))) + expected;
+            }
             if (axis == StockAxis.Appearance || counts.Length == 2)
             {
                 int smallestDraw = min + counts[1];
@@ -219,13 +248,16 @@ internal static class StockProductPreview
         }
 
         var expected = scenarios.Select(scenario => (Original: MeasureRange(scenario, stage => Expected(stage, false, linear)),
-            Modified: MeasureRange(scenario, stage => Expected(stage, true, linear)))).ToArray();
+            Modified: MeasureRange(scenario, stage => Expected(stage, true, linear)), scenario.HasSeparateInitialRoll)).ToArray();
         if (expected.Length == 0)
             return "";
 
-        string originalCount = FormatRange((expected.Min(value => value.Original.Low), expected.Max(value => value.Original.High)), Number);
-        string modifiedCount = FormatRange((expected.Min(value => value.Modified.Low), expected.Max(value => value.Modified.High)), Number);
+        bool additionalOnly = expected.All(value => value.HasSeparateInitialRoll);
+        string originalCount = FormatRange((expected.Min(value => value.Original.Low), expected.Max(value => value.Original.High)), FormatCount);
+        string modifiedCount = FormatRange((expected.Min(value => value.Modified.Low), expected.Max(value => value.Modified.High)), FormatCount);
         return $"{originalCount} → {StockAmount(item, modifiedCount)}";
+
+        string FormatCount(double value) => (additionalOnly ? "+" : "") + Number(value);
     }
 
     private static (double Low, double High) MeasureRange(Scenario scenario, Func<Scenario, double> measure)
@@ -248,13 +280,13 @@ internal static class StockProductPreview
     }
 
     private static IEnumerable<Scenario> ReferenceScenarios(IReadOnlyList<StockMethod> methods, StockProfile profile,
-        StockAxis axis, string item, PositionReader position)
+        StockAxis axis, string item, PositionReader position, bool totalQuantity = false)
     {
         // Prefer the adjustable draw over fixed or locked stages. Summary and inline use the same conditions.
         Scenario? first = null;
         bool hasRandom = false;
         foreach (Scenario scenario in ApplicableScenarios(methods.OrderBy(method => method.SupplyVariant == "large"),
-            profile, axis, item, position, compact: true))
+            profile, axis, item, position, compact: true, totalQuantity: totalQuantity))
         {
             first ??= scenario;
             if (!scenario.Terms.Any(term => term.Draw.Chance is > 0 and < 1
@@ -319,6 +351,8 @@ internal static class StockProductPreview
         if (method.MethodName == nameof(StoreClientList.CreateSecSurplusMerchant) && item is "stun_gun" or "tazer" or "pink_injector")
             return Line("{0}达到 <b>{1}</b> 后，该批固定带 1 份。",
                 "At {0} <b>{1}</b> or higher, this roll guarantees one unit.", FactionReputation(Security), SecurityStockThreshold);
+        if (method.MethodName == "AddScavStock" && item == "printer_plastic")
+            return ReputationOffsetNote(NeonFaction(method.MethodName), (25, -15, 2));
         if (method.MethodName == nameof(StoreClientList.PlaceInventorInventory) && item == "black_lamp")
             return ReputationOffsetNote(BlackMarket, BlackLampOdds);
         return string.Join("\n", Sites(method, profile, axis, item).Select(site => NeonOdds(method.MethodName, site))
@@ -356,7 +390,7 @@ internal static class StockProductPreview
     }
 
     private static IEnumerable<Scenario> ApplicableScenarios(IEnumerable<StockMethod> methods, StockProfile profile,
-        StockAxis axis, string item, PositionReader position, bool compact = false)
+        StockAxis axis, string item, PositionReader position, bool compact = false, bool totalQuantity = false)
     {
         foreach (StockMethod method in methods)
         {
@@ -366,7 +400,7 @@ internal static class StockProductPreview
 
             string[] requirements = SupplyRequirements(method.MethodName, item, sites[0]);
             bool hasCases = false;
-            foreach (Scenario scenario in Scenarios(method, profile, axis, item, sites, position, compact))
+            foreach (Scenario scenario in Scenarios(method, profile, axis, item, sites, position, compact, totalQuantity))
             {
                 hasCases = true;
                 yield return requirements.Length == 0 ? scenario : scenario.WithRequirements(requirements);
@@ -425,21 +459,70 @@ internal static class StockProductPreview
     private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
     private static IEnumerable<Scenario> Scenarios(StockMethod method, StockProfile profile, StockAxis axis,
-        string item, int[] sites, PositionReader position, bool compact = false)
+        string item, int[] sites, PositionReader position, bool compact = false, bool totalQuantity = false)
     {
         string name = method.MethodName;
         int first = sites[0];
         Term Draw(int site, StockBaseDraw draw, int repeats = 1, StockAxis? axisOverride = null, string? specific = null)
-            => new Term(draw, position(method, site, axisOverride, specific), repeats);
+            => new Term(draw, position(method, site, axisOverride, method.UsesItemArgument ? item : specific), repeats);
         int batchSize = axis == StockAxis.Appearance ? StockProductDetails.AppearanceBatchSize(name, item) : 1;
         Term Roll(int site, double percent, int? count = null, int repeats = 1)
             => Draw(site, StockBaseDraw.Roll(percent, count ?? batchSize), repeats);
         Term Native(int site)
         {
             var draw = method.BaseDraws[site]!.Value;
-            return batchSize != 1 && draw.Chance is double chance ? Roll(site, chance * 100) : Draw(site, draw);
+            int units = method.AxisFor(profile, site) == StockAxis.Appearance
+                ? StockProductDetails.AppearanceBatchSize(name, item) : batchSize;
+            return units != 1 && draw.Chance is double chance ? Roll(site, chance * 100, count: units) : Draw(site, draw);
         }
         Term[] NativeSites(IEnumerable<int> selected) => selected.Select(Native).ToArray();
+        Scenario StockRolls(string condition, int fixedCount)
+        {
+            int[] initialSites = axis == StockAxis.Quantity ? Sites(method, profile, StockAxis.Appearance, item) : Array.Empty<int>();
+            if (initialSites.Length == 0 || initialSites.Any(site => !method.BaseDraws[site].HasValue))
+                return new Scenario(condition, fixedCount, NativeSites(sites));
+
+            if (!totalQuantity)
+                return new Scenario(condition, 0, NativeSites(sites)) { HasSeparateInitialRoll = true };
+
+            return new Scenario(condition, fixedCount, NativeSites(initialSites.Concat(sites)))
+            {
+                HasSeparateInitialRoll = true,
+                InitialRollRequired = name == nameof(StoreClientList.AddScavGeneralStock) && item == "kotton_seed",
+                Scope = Text("合计出货数量", "Total stock quantity")
+            };
+        }
+
+        if (name == "StocksWhileNotOwned")
+            return new[] { new Scenario(Text("尚未持有", "Not yet owned"), 1),
+                new Scenario(Text("已持有", "Already owned"), 0, Native(first)) };
+
+        if (name == "AddScavStock")
+        {
+            // Tier changes affect the guaranteed floor and the number of independent rolls.
+            bool plastic = item == "printer_plastic";
+            bool electronic = item == "common_electronic";
+            int[] floor = plastic ? new[] { 2, 3, 4, 5 } : electronic ? new[] { 0, 1, 2, 3 } : new[] { 1, 2, 4, 6 };
+            int[] rolls = plastic ? new[] { 3, 3, 4, 5 } : electronic ? new[] { 1, 1, 1, 1 } : new[] { 4, 4, 6, 8 };
+            int[] days = { 15, 40, 75 };
+            Scenario Material(int tier, int reputation, int extra)
+            {
+                double chance = plastic ? ReputationAdjustedChance((25, -15, 2), reputation) : electronic ? 80 : 50;
+                return new Scenario("", floor[tier] + extra, Roll(first, chance, repeats: rolls[tier]));
+            }
+            if (compact)
+                return new[] { Material(0, 0, 0).WithVariation(Material(0, -200, 0), Material(3, 200, electronic ? 0 : 4)) };
+            if (electronic)
+                return DayStages(days, tier => Material(tier, 0, 0));
+
+            string baseline = Text("常规供货", "Regular stock");
+            string extraStock = Text("枪匠开局或已解锁退休枪匠", "Gunsmith start or retired gunsmith unlocked");
+            return new[] { 0, 4 }.SelectMany(extra => DayStages(days, tier =>
+            {
+                var result = Material(tier, 0, extra).WithRequirements(extra == 0 ? baseline : extraStock);
+                return plastic ? result.WithRequirements(FactionReputation(NeonFaction(name)) + " 0") : result;
+            }));
+        }
 
         if (name == nameof(StoreClientList.CreateMiner))
         {
@@ -567,20 +650,21 @@ internal static class StockProductPreview
             if (item == "heavy_pistol_ammo")
             {
                 int i = StockRules.RequisitionAmmoSite;
+                int secondTier = StockBuild.Restocked ? 28 : 14;
                 if (axis == StockAxis.Appearance)
                 {
                     if (compact)
                         return new[] { new Scenario("", 0, Native(i))
                             { AlternativeConditions = new[] { licenseI, licenseII } } };
                     return new[] { new Scenario(onlyI, 0, Native(i)),
-                        new Scenario(licenseII, 0, Native(14)), new Scenario(neither, 0) };
+                        new Scenario(licenseII, 0, Native(secondTier)), new Scenario(neither, 0) };
                 }
                 return new[]
                 {
-                    new Scenario(onlyI, 0, new Term(StockBaseDraw.Roll(50), 0), Native(26)) { Scope = FirstRollVanilla },
-                    new Scenario(onlyII, 0, new Term(StockBaseDraw.Roll(50), 0), Native(15)) { Scope = FirstRollVanilla },
+                    new Scenario(onlyI, 0, new Term(StockBaseDraw.Roll(50), 0), Native(i + 1)) { Scope = FirstRollVanilla },
+                    new Scenario(onlyII, 0, new Term(StockBaseDraw.Roll(50), 0), Native(secondTier + 1)) { Scope = FirstRollVanilla },
                     new Scenario(new[] { licenseI, licenseII }, 0, new Term(StockBaseDraw.Roll(50), 0),
-                        Native(15), Draw(i, method.BaseDraws[i]!.Value, axisOverride: StockAxis.Quantity), Native(26))
+                        Native(secondTier + 1), Draw(i, method.BaseDraws[i]!.Value, axisOverride: StockAxis.Quantity), Native(i + 1))
                         { Scope = FirstRollVanilla },
                     new Scenario(neither, 0)
                 };
@@ -588,6 +672,10 @@ internal static class StockProductPreview
             string noPermit = Text("未持有武器许可证", "No weapon permit owned");
             if (item == "heavy_pistol_ammo_nl")
             {
+                if (StockBuild.Restocked)
+                    return new[] { axis == StockAxis.Appearance ? new Scenario(licenseI, 0, Native(first))
+                        : new Scenario(licenseI, 3, new Term(StockBaseDraw.Roll(50), 0), Native(first)) { Scope = FirstRollVanilla },
+                        new Scenario(Line("未持有 {0}", "Does not own a {0}", permitI), 3) };
                 var permitted = axis == StockAxis.Appearance ? new Scenario(licenseI, 0, Native(first))
                     : new Scenario(licenseI, 0, new Term(StockBaseDraw.Roll(50), 0), Native(first)) { Scope = FirstRollVanilla };
                 string higherPermits = Line("只持有 {0}或 {1}", "Owns a {0} or {1} without a Class I permit", permitII, WeaponPermit(3));
@@ -597,6 +685,13 @@ internal static class StockProductPreview
             {
                 string belowThreshold = ReputationBelow(Security, SecurityStockThreshold);
                 string atThreshold = ReputationAtLeast(Security, SecurityStockThreshold);
+                if (StockBuild.Restocked)
+                {
+                    int guaranteed = item == "pink_injector" ? 1 : 0;
+                    var below = new Scenario(belowThreshold, guaranteed, Native(first));
+                    var above = new Scenario(atThreshold, guaranteed + 1);
+                    return compact ? new[] { below.WithVariation(below, above) } : new[] { below, above };
+                }
                 string anyPermit = Text("持有武器许可证", "Owns a weapon permit");
                 if (compact)
                 {
@@ -615,10 +710,36 @@ internal static class StockProductPreview
             }
         }
 
-        if (name == nameof(StoreClientListSpec.CreateRetiredGunsmith) && first is >= 11 and <= 18)
+        bool retired = name == nameof(StoreClientListSpec.CreateRetiredGunsmith);
+        if (retired && item == "storage_bay_gun")
+            return new[] { new Scenario(Text("尚未持有", "Not yet owned"), 1),
+                new Scenario(Text("已持有", "Already owned"), 0, Native(first)) };
+        if (name == "RetiredChip")
         {
-            double baseChance = first switch { 11 => 33, 14 or 16 => 20, 15 or 17 => 15, _ => 25 };
-            int perPermit = first <= 13 ? 15 : 10;
+            if (item is "printer_chip_barrel" or "printer_chip_grip_express" or "printer_chip_hatchet" or "printer_chip_kitchen_cleaver")
+                return DayStages(new[] { 20 }, stage => new Scenario("", 0, Roll(first, stage == 0 ? 15 : 40)));
+            int constant = item switch
+            {
+                "printer_chip_22_mag" => 33, "printer_chip_10_mag" => 25,
+                "printer_chip_22_mag_high" or "printer_chip_scope_compact" => 20, "printer_chip_10_mag_high" => 15,
+                "printer_chip_double_barrel_stock" or "printer_chip_double_barrel_pistol_grip" => 30,
+                _ => 0
+            };
+            if (constant != 0)
+                return new[] { new Scenario("", 0, Roll(first, constant)) };
+        }
+        if (name == "RetiredChip" || retired && (StockBuild.Restocked ? first is >= 8 and <= 11 : first is >= 11 and <= 18))
+        {
+            double baseChance = item switch
+            {
+                "printer_module_metal" => 33,
+                "printer_chip_combat_knife" or "printer_chip_handmade_pistol_frame" => 20,
+                "printer_chip_combat_machete" or "printer_chip_heavy_handmade_pistol_frame" or "printer_chip_double_barrel_shotgun" => 15,
+                "printer_chip_stinger_smg_frame" or "printer_chip_scope_variable" => 12,
+                "printer_chip_sight_ar_reflex" => 10, "printer_chip_decker_smg_frame" => 8,
+                _ => 25
+            };
+            int perPermit = item.StartsWith("printer_module_", StringComparison.Ordinal) ? 15 : 10;
             string permitII = WeaponPermit(2);
             string permitIII = WeaponPermit(3);
             if (compact)
@@ -635,7 +756,7 @@ internal static class StockProductPreview
                     permitII, permitIII, count), 0, Roll(first, baseChance + count * perPermit)));
         }
 
-        if (name == nameof(StoreClientListSpec.CreateRetiredGunsmith) && first <= 5)
+        if (retired && (StockBuild.Restocked ? first is >= 1 and <= 4 : first <= 5))
         {
             var early = new Scenario(BeforeDay(20), 0, NativeSites(sites.Skip(1)));
             var late = new Scenario(FromDay(20), 0, Native(first));
@@ -644,11 +765,12 @@ internal static class StockProductPreview
                 .WithVariation(early, late) } : new[] { early, late };
         }
 
-        if (name == nameof(StoreClientList.AddScavGeneralStock) && (first is >= 5 and <= 10 or >= 52 and <= 58))
+        if (name == nameof(StoreClientList.AddScavGeneralStock)
+            && (first is >= 5 and <= 10 || (StockBuild.Restocked ? first is >= 55 and <= 61 : first is >= 52 and <= 58)))
         {
             int startDay = first <= 10 ? 7 : 10;
             return new[] { new Scenario(BeforeDay(startDay), 0),
-                new Scenario(FromDay(startDay), 0, NativeSites(sites)) };
+                StockRolls(FromDay(startDay), 0) };
         }
 
         if (name == nameof(StoreClientList.PlaceInventorInventory))
@@ -657,6 +779,8 @@ internal static class StockProductPreview
             string owned = Line("已持有{0}", "You already own {0}", StockCatalog.Name(item));
             string notOwned = Line("尚未持有{0}", "You do not yet own {0}", StockCatalog.Name(item));
             string stockBundle = Text("套装", "Bundle");
+            if (item == "hacked_blank_keycard")
+                return new[] { new Scenario(notOwned, 0, Roll(first, 33)), new Scenario(owned, 0, Roll(first, 8)) };
             if (item == "mirage_projector")
                 return Inputs(compact ? 10 : 0, 100,
                     day => new Scenario(Text("尚未持有该物品", "The item is not yet owned"), 0, Roll(first, day < 10 ? 0 : day)),
@@ -674,12 +798,12 @@ internal static class StockProductPreview
                 };
             if (axis == StockAxis.Quantity && item == "module_bay_expansion_kit")
                 return DayStages(new[] { 20, 40 }, stage => new Scenario("", 0,
-                    NativeSites(sites.Where(site => (site != 42 || stage >= 1) && (site != 43 || stage >= 2)))
+                    NativeSites(sites.Where(site => (site != StockRules.InventorSite(42) || stage >= 1) && (site != StockRules.InventorSite(43) || stage >= 2)))
                         .Prepend(new Term(StockBaseDraw.Roll(20), 0)).ToArray()) { Scope = FirstRollVanilla });
             if (axis == StockAxis.Quantity && item is "chem_module" or "water_tank")
                 return new[] { new Scenario("", 0,
                     NativeSites(sites).Prepend(new Term(StockBaseDraw.Roll(50), 0)).ToArray()) { Scope = FirstRollVanilla } };
-            if (axis == StockAxis.Appearance && item is "storage_bay" or "machine_bay" or "furnace" or "fridge"
+            if (axis == StockAxis.Appearance && item is "storage_bay" or "machine_bay" or "furnace" or "recycler" or "fridge"
                 or "water_purifier" or "moisture_farm")
                 return new[] { new Scenario(notOwned, 1),
                     new Scenario(Text("随机抽选时，必须已经持有该物品", "The random roll requires already owning this item"),
@@ -742,10 +866,7 @@ internal static class StockProductPreview
                 : item.StartsWith("random_", StringComparison.Ordinal) ? investment : 0;
         }
 
-        bool isBonus = axis == StockAxis.Quantity && Enumerable.Range(0, method.Draws.Length)
-            .Any(site => method.AxisFor(profile, site) == StockAxis.Appearance && method.Categories[site].Contains(item));
-        return new[] { new Scenario(label, fixedCount, NativeSites(sites))
-            { Scope = isBonus ? Text("库存增量抽选", "Additional stock rolls") : "" } };
+        return new[] { StockRolls(label, fixedCount) };
     }
 
     private static bool UsesBlackMarketTiers(string method)
@@ -761,6 +882,8 @@ internal static class StockProductPreview
         {
             nameof(StoreClientListSupplier.AddScavFoodStock) => Normal(roll == 16),
             nameof(StoreClientListSupplier.AddScavHouseholdStock) => Normal(roll == 7),
+            nameof(StoreClientListSupplier.AddScavMaterialStock) when StockBuild.Restocked
+                => roll >= 4 ? Normal(roll == 8) : null,
             nameof(StoreClientListSupplier.AddScavMaterialStock) when roll is >= 4 and <= 8 or >= 10 and <= 13
                 => Normal(roll == 12),
             nameof(StoreClientListSupplier.AddScavMedStock) => Normal(roll is 2 or 3 or 10 or 11 or 13),
@@ -776,7 +899,25 @@ internal static class StockProductPreview
 
     private static string[] SupplyRequirements(string method, string item, int site)
     {
+        if (method == "StocksWhileNotOwned")
+            return item switch
+            {
+                "repackager" => new[] { Text("已投资杰克逊博士或选择销赃商开局", "Requires a Jackson investment or the Fence start") },
+                "scrap_compactor" or "parts_organizer" or "wire_spooler" or "deconstructor"
+                    => new[] { Text("已投资杰克逊博士或已解锁废旧机器供货", "Requires a Jackson investment or unlocked ruined machine stock") },
+                "printer" => new[] { Text("已投资杰克逊博士或已解锁酿酒供货", "Requires a Jackson investment or unlocked winemaking stock") },
+                "printer_chip_empty_beer_bottle" or "printer_chip_wine_bottle"
+                    => new[] { Text("已持有 3D 打印机或本次提供 3D 打印机", "Requires an owned or currently offered 3D printer") },
+                _ => new[] { Text("已解锁该芯片的供货", "Requires the corresponding chip stock to be unlocked") }
+            };
         if (method == nameof(StoreClientList.PlaceInventorInventory))
+        {
+            if (item == "hacked_blank_keycard")
+                return new[] { Text("已投资杰克逊博士或选择销赃商开局", "Requires a Jackson investment or the Fence start") };
+            if (item == "programmable_printer_chip")
+                return new[] { Text("须持有 3D 打印机", "Requires a 3D printer") };
+            if (StockBuild.Restocked && site >= 16)
+                site -= 3;
             return site switch
             {
                 >= 47 and <= 55 => new[] { Text("须先解锁供水商供货", "Requires unlocked water supplier stock") },
@@ -791,7 +932,19 @@ internal static class StockProductPreview
                 83 => new[] { Text("须先开放改造体鉴定", "Requires unlocked augmentation appraisal") },
                 _ => Array.Empty<string>()
             };
+        }
+        if (method == "RetiredChip" && item is "printer_chip_double_barrel_stock" or "printer_chip_double_barrel_pistol_grip")
+            return new[] { Line("须持有 {0}", "Requires a {0}", WeaponPermit(2)) };
         if (method == nameof(StoreClientList.CreateSecSurplusMerchant) && item is not ("heavy_pistol_ammo" or "heavy_pistol_ammo_nl"))
+        {
+            if (StockBuild.Restocked)
+                return site switch
+                {
+                    < 26 => new[] { Line("须持有 {0}", "Requires a {0}", WeaponPermit(3)) },
+                    < 41 => new[] { Line("须持有 {0}", "Requires a {0}", WeaponPermit(2)) },
+                    < 50 => new[] { Line("须持有 {0}", "Requires a {0}", WeaponPermit(1)) },
+                    _ => Array.Empty<string>()
+                };
             return site switch
             {
                 < 12 => new[] { Line("须持有 {0}", "Requires a {0}", WeaponPermit(3)) },
@@ -799,6 +952,7 @@ internal static class StockProductPreview
                 < 33 => new[] { Line("须持有 {0}", "Requires a {0}", WeaponPermit(1)) },
                 _ => Array.Empty<string>()
             };
+        }
         if (method == nameof(StoreClientList.AddScavGeneralStock))
         {
             if (item is "kotton_seed" or "bloomberry_seed" or "nutrifruit_seed_packet")

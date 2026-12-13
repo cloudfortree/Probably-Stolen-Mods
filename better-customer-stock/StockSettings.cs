@@ -306,6 +306,7 @@ internal sealed class StockSettings
     private readonly ConfigEntry<bool> allSpecialGoods;
     private readonly ConfigEntry<bool> linearChanges;
     private readonly Options defaults;
+    private readonly ConfigEntry[] overviewGlobals;
     private readonly Dictionary<StockProfile, Options> profiles = new Dictionary<StockProfile, Options>();
     private readonly Dictionary<StockProfile, (string[] Appearance, string[] Quantity)> categories =
         new Dictionary<StockProfile, (string[], string[])>();
@@ -378,10 +379,13 @@ internal sealed class StockSettings
                 SpecialGoodsToggle()));
         defaults = new Options(config, "default", GlobalSection, StockAxis.Appearance | StockAxis.Quantity);
         linearChanges = config.Define(LinearChangesKey, false, GlobalSection, () => Text("线性变化", "Linear Adjustments"), LinearChangesTip);
+        // ModConfig keeps unknown values on save. Only controls from this version belong in the overview.
+        overviewGlobals = new ConfigEntry[] { enabled, appearanceEnabled, quantityEnabled, invertCustomers, invertCategories,
+            allIndividualCategories, allStockCategories, allSpecialGoods, defaults.Appearance!, defaults.Quantity!, linearChanges };
         config.Define(InlinePreviewKey, true, GlobalSection, () => Text("实时显示原版和修正概率或数量", "Show Live Stock Comparisons"),
-            () => Text("开启后，商品行随设置变化显示「原版 → 修正」。出货概率显示携带概率，货物分类与特殊商品的权重模式显示单次抽选的概率，货物数量显示期望份数。"
+            () => Text("开启后，商品行随设置变化显示「原版 → 修正」。出货概率显示对应抽选的概率，货物分类与特殊商品的权重模式显示单次抽选的概率，货物数量显示期望份数。带 + 的数值表示追加抽选的期望份数。"
                 + "随声望、天数等条件变化的结果会显示范围。详情在点击「应用」后更新。",
-                "When on, each goods row updates its Vanilla → Mod comparison as you edit. Stock chance shows the chance of carrying the goods. Stock categories and special goods in weight mode show the chance per draw. Stock quantity shows expected units. "
+                "When on, each goods row updates its Vanilla → Mod comparison as you edit. Stock Chance shows the probability for its own rolls. Stock categories and special goods in weight mode show the chance per draw. Stock Quantity shows expected units. A plus sign indicates expected units from additional rolls. "
                 + "Values that vary with reputation, day, or other conditions are shown as ranges. Details update after you click Apply."));
         var categoriesByProfile = new Dictionary<StockProfile, (HashSet<string> Appearance, HashSet<string> Quantity)>();
         foreach (StockMethod method in methods)
@@ -630,7 +634,7 @@ internal sealed class StockSettings
 
     internal IEnumerable<(StockChangeStatus Status, string Line)> GlobalChanges(Draft? draft = null)
     {
-        foreach (ConfigEntry entry in Config.Entries.Where(entry => entry.Section == GlobalSection && entry.Key != InlinePreviewKey))
+        foreach (ConfigEntry entry in overviewGlobals)
         {
             if (entry is ConfigEntry<bool> toggle)
             {
@@ -686,6 +690,8 @@ internal sealed class StockSettings
     internal IEnumerable<(StockProfile Profile, StockChangeStatus Status, IReadOnlyList<string> Lines)> CustomerChanges(Draft? draft = null)
     {
         StockCategoryMask? referenceMask = null;
+        // Resolve both saved and pending values through the live customer, axis and choice lists.
+        // Obsolete IDs in a mask or slider string are retained for older builds but never rendered.
         foreach (StockProfile profile in Customers)
         {
             if (!profiles.TryGetValue(profile, out Options options))

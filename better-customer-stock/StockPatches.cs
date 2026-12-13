@@ -14,6 +14,7 @@ internal sealed class StockMethod
     internal readonly MethodInfo? Method;
     internal readonly string MethodName;
     internal readonly string Draws;
+    internal bool UsesItemArgument => MethodName is "AddScavStock" or "RetiredChip" or "StocksWhileNotOwned";
     internal readonly string[][] Categories;
     internal readonly StockProfile[] Profiles;
     internal readonly bool BeforeVisit;
@@ -42,7 +43,7 @@ internal sealed class StockMethod
             throw new InvalidOperationException(Line("顾客版本与抽取规则不匹配。{0}", "Customer variants do not match the stock rule. {0}", methodName));
 
         string[] names = StockCatalog.DrawIds.TryGetValue(catalogKey ?? methodName, out string catalog)
-            ? catalog.Split(' ') : Array.Empty<string>();
+            && catalog.Length > 0 ? catalog.Split(' ') : Array.Empty<string>();
         if (names.Length != draws.Count(draw => AxisFor(draw) != StockAxis.None))
             throw new InvalidOperationException(Line("供货类别与抽取规则不匹配。{0}", "Stock categories do not match the rule. {0}", catalogKey ?? methodName));
 
@@ -107,6 +108,8 @@ internal sealed class StockPatches
     private static readonly MethodInfo CountFloat = AccessTools.DeclaredMethod(typeof(StockRandom), nameof(StockRandom.QuantityFloat));
     private static readonly MethodInfo CountInclusive = AccessTools.DeclaredMethod(typeof(StockRandom), nameof(StockRandom.QuantityInclusive));
     private static readonly MethodInfo CountExclusive = AccessTools.DeclaredMethod(typeof(StockRandom), nameof(StockRandom.QuantityUnityExclusive));
+    private static readonly MethodInfo ItemRoll = AccessTools.DeclaredMethod(typeof(StockRandom), nameof(StockRandom.ItemRoll));
+    private static readonly MethodInfo ExclusiveChoice = AccessTools.DeclaredMethod(typeof(StockRandom), nameof(StockRandom.ChoiceExclusive));
     private static readonly MethodInfo AquacultureRoll = AccessTools.DeclaredMethod(typeof(StockRandom), nameof(StockRandom.AquacultureEquipment));
     private static readonly MethodInfo ButcherRoll = AccessTools.DeclaredMethod(typeof(StockRandom), nameof(StockRandom.ButcherQuantityRoll));
     private static readonly MethodInfo InventorRoll = AccessTools.DeclaredMethod(typeof(StockRandom), nameof(StockRandom.InventorRoll));
@@ -161,6 +164,7 @@ internal sealed class StockPatches
     {
         var method = rule.Method;
         if (method == null || method.DeclaringType?.Assembly != assembly
+            || (rule.UsesItemArgument && (!method.IsStatic || method.GetParameters().FirstOrDefault()?.ParameterType != typeof(string)))
             || (rule.Choices.Any(choice => choice.Kind == StockChoiceKind.Backpack)
                 && method.GetMethodBody()?.LocalVariables.ElementAtOrDefault(2)?.LocalType != typeof(HashSet<string>)))
             return null;
@@ -266,7 +270,9 @@ internal sealed class StockPatches
             }
             else
             {
-                replacement = choice?.Replacement ?? (target.Rule.Draws[site] switch
+                replacement = target.Rule.UsesItemArgument ? ItemRoll
+                    : choice?.Kind == StockChoiceKind.Range && target.Rule.Draws[site] == 'x' ? ExclusiveChoice
+                    : choice?.Replacement ?? (target.Rule.Draws[site] switch
                 {
                     'P' or 'Q' when target.Rule.MethodName == nameof(StoreClientList.PlaceInventorInventory) => InventorRoll,
                     'P' when target.Rule.MethodName == nameof(StoreClientList.CreateSecSurplusMerchant)
@@ -290,7 +296,9 @@ internal sealed class StockPatches
             }
 
             int first = updated.Count;
-            if (replacement == AquacultureRoll)
+            if (replacement == ItemRoll)
+                updated.Add(new CodeInstruction(OpCodes.Ldarg_0));
+            else if (replacement == AquacultureRoll)
             {
                 // The verified helper takes a captured struct by reference and reads this flag.
                 updated.Add(new CodeInstruction(OpCodes.Ldfld, AquacultureFlag));

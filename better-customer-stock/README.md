@@ -1,8 +1,8 @@
 # 更好的顾客库存 | Better Customer Stock
 
-适用于《深空当铺》（Probably Stolen）的 Steam 正式版和 Beta 测试分支（`open_beta`）。可以按顾客和商品调整出货概率、货物数量及分类权重，也支持指定特殊商品数量和调整可选以物易物报价。
+1.1.0 适配《深空当铺》（Probably Stolen）的 Steam 正式版构建 27316719，并保留对先前 Beta 构建 26772488 的支持。可以按顾客和商品调整出货概率、货物数量及分类权重，也支持指定特殊商品数量和调整可选以物易物报价。
 
-For the Steam stable and Beta (`open_beta`) branches of Probably Stolen. Adjust stock chances, quantities, and category weights by customer or item. The mod also supports exact quantities for special goods and adjustments to optional barter offers.
+Version 1.1.0 supports Probably Stolen on Steam stable build 27316719 and the earlier Beta build 26772488. Adjust stock chances, quantities, and category weights by customer or item. The mod also supports exact quantities for special goods and adjustments to optional barter offers.
 
 ## 构建与安装 / Build and install
 
@@ -28,7 +28,7 @@ Run the checks with Python 3 and the game's bundled Mono.
 
 ```powershell
 dotnet build ./verification/Verify.csproj -c Release "-p:GameDir=$gameDir"
-python ./verification/verify_on_game_mono.py $gameDir
+python ./verification/verify_on_game_mono.py $gameDir --package ./bin/Release/net472
 ```
 
 ## 作者、署名与许可 / Credits and license

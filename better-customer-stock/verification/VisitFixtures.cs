@@ -16,6 +16,9 @@ internal sealed class VisitFixtures : IDisposable
     private static bool turnAwayInjector;
     private static bool aquacultureII;
     private static int jacksonInvestment;
+    internal static Action? RefreshLanguage;
+    private static List<GameItem>? ownedItems;
+    private static List<GameItem>? parkedItems;
 
     private readonly Harmony fixture = new Harmony("better_customer_stock.verification.scene");
     private readonly ModConfig config = Verify.CreateConfig();
@@ -50,6 +53,10 @@ internal sealed class VisitFixtures : IDisposable
         Prefix(typeof(EmporiumEntry).GetMethod("IsFrontCounterEmptyNonOwned"), nameof(CounterEmpty));
         Prefix(typeof(ItemSpawner).GetMethod("Spawn"), nameof(Spawn));
         Prefix(typeof(ItemSpawner).GetMethod("SpawnFromTable"), nameof(SpawnFromTable));
+        Prefix(typeof(LocHelper).GetMethod(nameof(LocHelper.RefreshOnLocaleChange)), nameof(RecordLocale));
+        Prefix(typeof(EmporiumEntry).GetMethod(nameof(EmporiumEntry.GetAllOwnedItems)), nameof(Owned));
+        if (StockBuild.IncludesStash)
+            Prefix(typeof(StoreClient).Assembly.GetType("HiddenStashHelper")!.GetMethod("GetParkedItems"), nameof(Parked));
         Prefix(typeof(LocHelper).GetMethod(nameof(LocHelper.GetLocalizedDialogue)), nameof(LocalizationKey));
         Prefix(typeof(LocHelper).GetMethod(nameof(LocHelper.GetLocalizedItem)), nameof(LocalizationKey));
         Prefix(typeof(TypeHelper).GetMethod(nameof(TypeHelper.GetTypeDisplayName)), nameof(TypeName));
@@ -168,6 +175,55 @@ internal sealed class VisitFixtures : IDisposable
         finally
         {
             store.ActivePermits = previous;
+        }
+    }
+
+    private static bool RecordLocale(Action refresh)
+    {
+        RefreshLanguage += refresh;
+        return false;
+    }
+
+    private static bool Owned(ref List<GameItem> __result)
+    {
+        if (ownedItems == null)
+            return true;
+        __result = new List<GameItem>(ownedItems);
+        return false;
+    }
+
+    private static bool Parked(ref List<GameItem> __result)
+    {
+        if (parkedItems == null)
+            return true;
+        __result = new List<GameItem>(parkedItems);
+        return false;
+    }
+
+    internal void WithOwned(IEnumerable<string> items, IEnumerable<string> stash, Action check)
+    {
+        var before = shop.invElement;
+        // Like CounterFixture, represent an active shop in the isolated Mono process.
+        var scene = AccessTools.Field(typeof(UnityEngine.Object), "m_CachedPtr");
+        object previous = scene.GetValue(shop);
+        try
+        {
+            scene.SetValue(shop, new IntPtr(1));
+            shop.invElement = Empty<GameGridInventory>();
+            ownedItems = items.Select(Item).ToList();
+            parkedItems = stash.Select(Item).ToList();
+            foreach (GameItem item in parkedItems)
+            {
+                item.modifiedState = new TagSystem();
+                item.modifiedState.EnableTag("IS_OWNED_TAG");
+            }
+            check();
+        }
+        finally
+        {
+            ownedItems = parkedItems = null;
+            shop.invElement = before;
+            scene.SetValue(shop, previous);
         }
     }
 

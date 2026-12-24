@@ -32,8 +32,6 @@ internal static class StockSettingsWindow
 
     private static readonly MethodInfo OpenMethod = AccessTools.DeclaredMethod(typeof(ModConfigWindow),
         nameof(ModConfigWindow.Open), new[] { typeof(LoadedMod) });
-    private static readonly MethodInfo PopulateModList = AccessTools.DeclaredMethod(typeof(ModUIManager),
-        nameof(ModUIManager.PopulateLayoutList));
     private static readonly MethodInfo TooltipEnter = AccessTools.DeclaredMethod(typeof(CustomUITooltipTrigger),
         nameof(CustomUITooltipTrigger.OnPointerEnter));
     private static readonly ConditionalWeakTable<CustomUITooltipTrigger, Func<string>> DetailTooltips = new();
@@ -45,8 +43,6 @@ internal static class StockSettingsWindow
 
         try
         {
-            if (PopulateModList != null)
-                harmony.Patch(PopulateModList, prefix: new HarmonyMethod(typeof(StockSettingsWindow), nameof(RefreshModMetadata)));
             harmony.Patch(TooltipEnter, prefix: new HarmonyMethod(typeof(StockSettingsWindow), nameof(UpdateDetailsTooltip)));
             harmony.Patch(OpenMethod, postfix: new HarmonyMethod(typeof(StockSettingsWindow), nameof(AfterOpen)));
         }
@@ -60,17 +56,8 @@ internal static class StockSettingsWindow
     {
         if (OpenMethod != null)
             harmony.Unpatch(OpenMethod, HarmonyPatchType.Postfix, harmony.Id);
-        if (PopulateModList != null)
-            harmony.Unpatch(PopulateModList, HarmonyPatchType.Prefix, harmony.Id);
         if (TooltipEnter != null)
             harmony.Unpatch(TooltipEnter, HarmonyPatchType.Prefix, harmony.Id);
-    }
-
-    private static void RefreshModMetadata()
-    {
-        if (StockRandom.Settings is { } settings
-            && ModLoader.Mods?.FirstOrDefault(mod => mod.Manifest.ID == settings.Config.ModId) is { } loaded)
-            LocalizeManifest(loaded.Manifest);
     }
 
     private static void UpdateDetailsTooltip(CustomUITooltipTrigger __instance)
@@ -1152,8 +1139,12 @@ internal static class StockSettingsWindow
                     slider.maxValue = limit;
                     setEnabled(enabled && limit > 0);
                 }
-                string message = allocation.ValidationError(StockChoiceDetails.EligibleCandidates(profile, choice)) ?? allocation.Summary();
-                summary.SetText(message);
+                var eligible = StockChoiceDetails.EligibleCandidates(profile, choice);
+                var visit = allocation.ForVisit(choice, eligible);
+                string? error = visit.ValidationError(eligible);
+                if (error != null && choice.Kind == StockChoiceKind.List && allocation.ValidationError(choice.Categories) == null)
+                    error = StockAllocation.VanillaVisit;
+                summary.SetText(error ?? visit.Summary());
             });
         }
 

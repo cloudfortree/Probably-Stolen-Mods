@@ -810,11 +810,17 @@ internal static class Verify
         Require(shipment.Quota!.Total == StoreClientListSupplier.HYPERTECH_SMUGGLER_STOCK_COUNT
             && shipment.Categories.SequenceEqual((string[])AccessTools.Field(typeof(StoreClientListSupplier), "HYPERTECH_SMUGGLER_STOCK").GetValue(null)),
             "the shipment quota and complete candidate list match the installed game");
+        var nativeLimits = (HashSet<string>)AccessTools.Field(typeof(StoreClientListSupplier), "HYPERTECH_SMUGGLER_ONE_PER_VISIT").GetValue(null);
+        var nativeUnowned = (HashSet<string>?)typeof(StoreClientListSupplier).GetField("HYPERTECH_SMUGGLER_ONLY_WHILE_UNOWNED",
+            BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null) ?? new HashSet<string>();
+        Require(nativeLimits.SetEquals(shipment.Quota.SingleUnit) && nativeUnowned.SetEquals(shipment.Quota.OnlyWhileUnowned)
+            && (nativeUnowned.Count == 0 || smugglerHover.Contains("隐蔽储物格")),
+            "per-visit and ownership limits match the installed game");
         Require(smugglerHover.Contains(StockBuild.Restocked ? "生成 6 件货物" : "生成 5 件货物")
             && smugglerHover.Contains(StockBuild.Restocked ? "原版首次抽选时每种概率均为 14.29%" : "原版首次抽选时每种概率均为 16.67%")
-            && smugglerHover.Contains("在超科技走私贩每次来访时，每种最多出现 1 件")
-            && new[] { "超科技储藏区", "心智重编程器", "神经核心模组（无限制）" }.All(name => smugglerHover.Contains(name))
-            && !smugglerHover.Split('\n').Contains("首次抽选"), "the smuggler hover explains first-roll numbers and the three goods in full sentences");
+            && smugglerHover.Contains("在超科技走私商每次来访时，每种最多出现 1 件")
+            && new[] { "超科技储藏区", "心智重编仪", "神经核心模组（无限制）" }.All(name => smugglerHover.Contains(name))
+            && !smugglerHover.Split('\n').Contains("首次抽选"), "the smuggler hover explains first-roll numbers and the limited goods in full sentences");
         string smugglerOdds = StockChoiceDetails.DescribeProbabilities(smuggler, shipment, levels, true);
         Require(StockChoiceDetails.DescribeReferenceWeights(smuggler, shipment, levels, null).StartsWith("首次抽选　")
             && smugglerOdds.Contains("下一次抽选的概率")
@@ -1194,6 +1200,12 @@ internal static class Verify
         try
         {
             entry.OnEnable();
+            StockLanguage.ReadLocale = () => "en";
+            VisitFixtures.RefreshLanguage!();
+            Require(manifest.Name == "Better Customer Stock", "native locale change refreshes the active manifest");
+            StockLanguage.ReadLocale = () => "zh";
+            VisitFixtures.RefreshLanguage!();
+            Require(manifest.Name == "更好的顾客库存", "switching back refreshes the manifest");
             var config = StockRandom.Settings!.Config;
             EnableAllCustomers(config);
             SetConfig(config, StockSettings.CategoryKey, StockCategoryMask.AllChecked);
@@ -1213,6 +1225,10 @@ internal static class Verify
         {
             entry.OnDisable();
         }
+        StockLanguage.ReadLocale = () => "en";
+        VisitFixtures.RefreshLanguage!();
+        Require(manifest.Name == "更好的顾客库存", "disabled manifest retains original metadata");
+        StockLanguage.ReadLocale = () => "zh";
         Require(targets.All(target => Harmony.GetPatchInfo(target.Method)?.Owners.Contains(id) != true),
             "Harmony restores every stock method");
         Require(Harmony.GetPatchInfo(configWindow)?.Postfixes.Any(patch => patch.owner == id) != true,
@@ -1221,6 +1237,7 @@ internal static class Verify
         entry.OnEnable();
         try
         {
+            Require(VisitFixtures.RefreshLanguage!.GetInvocationList().Length == 1, "reactivation does not duplicate locale callbacks");
             Require(fixture.Thief(40, -100, 45).Length == 1, "reactivation restores adjustments");
         }
         finally
@@ -1703,6 +1720,8 @@ internal static class Verify
         Positions();
         string[][] vanilla = seeds.Select(fixture.Hypertech).ToArray();
         int slots = shipment.Quota!.Total;
+        bool RespectsTurboLimit(string[] visit) => visit.Length == slots && visit[0] == turbo
+            && visit.Count(id => id == turbo) == shipment.Quota.LimitFor(turbo);
         Require(vanilla.All(visit => visit.Length == slots), "the native shipment size matches the quota");
         double[] equalWeights = Enumerable.Repeat(1d, shipment.Categories.Length).ToArray();
         var settingsForFirst = new int[equalWeights.Length];
@@ -1715,12 +1734,98 @@ internal static class Verify
         }
         string exact = Mode(smuggler, shipment.Id);
         string savedWeight = $"{smuggler}:selection:{shipment.Id}/{turbo}=100";
+        if (StockBuild.IncludesStash)
+        {
+            string Fixed(string item, int count) => Count(smuggler, shipment.Id, item, count);
+            string[] conditional = shipment.Quota.OnlyWhileUnowned;
+            foreach (string item in new[] { turbo, "module_programmer_hypertech" })
+            {
+                string saved = exact + "," + Fixed(item, slots);
+                Positions(saved);
+                Require(settings.StockCount(smugglerProfile, shipment, Array.IndexOf(shipment.Categories, item)) == 1
+                    && seeds.All(seed =>
+                    {
+                        string[] rolls = fixture.Hypertech(seed);
+                        return rolls.Length == slots && rolls[0] == item && rolls.Count(id => id == item) == 1;
+                    }) && config.Get(StockSettings.CategoryPositionsKey).Serialize() == saved,
+                    "a previously repeatable item is capped without rewriting saved quantities");
+            }
+
+            string oldFull = string.Join(",", shipment.Categories.Select(id => Fixed(id, id == turbo ? slots : 0)).Prepend(exact));
+            Positions(oldFull);
+            var oldPlan = new StockSettings.Draft(_ => null, _ => null, new StockCategoryMask(StockCategoryMask.AllChecked),
+                new StockCategoryPositions(oldFull));
+            Require(settings.AllocationError(oldPlan) == null && seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(vanilla[seed])),
+                "an old shipment with no room to compensate cannot block other changes or partially apply");
+            oldPlan.Positions.Set(smuggler, StockAxis.Allocation, shipment.Key(Array.IndexOf(shipment.Categories, electronics)), 2);
+            Require(settings.AllocationError(oldPlan) != null, "edits to a legacy plan still validate random capacity");
+            StockChoice backpack = StockRules.InventorBackpack;
+            for (int mask = 0; mask < 1 << conditional.Length; mask++)
+            {
+                string[] excluded = conditional.Where((_, i) => (mask & (1 << i)) != 0).ToArray();
+                string[] pool = shipment.Categories.Except(excluded).ToArray();
+                foreach (bool stash in new[] { false, true })
+                {
+                    string[] owned = excluded.Append(bay).Append(electronics).Append("backpack_medium").ToArray();
+                    fixture.WithOwned(stash ? Array.Empty<string>() : owned, stash ? owned : Array.Empty<string>(), () =>
+                    {
+                        string context = $"mask {mask}, stash {stash}";
+                        Positions();
+                        string[][] original = seeds.Select(fixture.Hypertech).ToArray();
+                        Require(original.All(rolls => rolls.Length == slots && rolls.All(pool.Contains)), "native ownership " + context);
+                        Require(StockChoiceDetails.EligibleCandidates(smugglerProfile, shipment).SequenceEqual(pool)
+                            && StockChoiceDetails.CurrentBackpackPage(backpack) == 2, "inventory and Jackson preview " + context);
+                        var levels = new int[shipment.Categories.Length];
+                        string[] previews = StockChoiceDetails.ProbabilityPreview(smugglerProfile, shipment, levels, true);
+                        Require(shipment.Categories.Select((id, index) =>
+                        {
+                            double chance = pool.Contains(id) ? 1d / pool.Length : 0d;
+                            return previews[index] == StockProductPreview.ShortProbabilityChange(chance, chance);
+                        }).All(correct => correct), "first-roll odds " + context);
+                        string odds = StockChoiceDetails.DescribeProbabilities(smugglerProfile, shipment, levels, true);
+                        Require(odds.Contains(StockProductPreview.Percent(1d / (pool.Length - 1))), "later rolls " + context);
+
+                        Positions(savedWeight);
+                        Require(seeds.All(seed =>
+                        {
+                            string[] rolls = fixture.Hypertech(seed);
+                            return excluded.Contains(turbo) ? rolls.SequenceEqual(original[seed]) : RespectsTurboLimit(rolls);
+                        }), "max weight still respects ownership " + context);
+                        Positions(exact, Fixed(electronics, 2), Fixed(bay, 1), Fixed(turbo, 1), Fixed("module_programmer_hypertech", 1));
+                        Require(seeds.All(seed =>
+                        {
+                            string[] rolls = fixture.Hypertech(seed);
+                            return rolls.Length == slots && rolls.All(pool.Contains) && rolls.Count(id => id == electronics) == 2
+                                && rolls.Contains(bay) && rolls.Contains(turbo) == pool.Contains(turbo)
+                                && rolls.Contains("module_programmer_hypertech") == pool.Contains("module_programmer_hypertech")
+                                && shipment.Quota.SingleUnit.All(item => rolls.Count(id => id == item) <= 1);
+                        }), "ownership only releases the corresponding slots " + context);
+                        var allocation = settings.Allocation(smugglerProfile, shipment);
+                        string details = StockChoiceDetails.AllocationDetails(smugglerProfile, shipment, allocation,
+                            branch => settings.StockCount(smugglerProfile, shipment, branch), true);
+                        Require(details.Contains("已持有，本次不供货") == (mask != 0)
+                            && details.Contains(allocation.ForVisit(shipment, pool).Summary()), "fixed quantity preview " + context);
+                        if (excluded.Contains(turbo))
+                        {
+                            Positions(shipment.Categories.Select(id => Fixed(id, id == turbo ? 1 : id == electronics ? slots - 1 : 0))
+                                .Prepend(exact).Append(savedWeight).ToArray());
+                            Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(original[seed]))
+                                && StockChoiceDetails.AllocationDetails(smugglerProfile, shipment, settings.Allocation(smugglerProfile, shipment),
+                                    branch => settings.StockCount(smugglerProfile, shipment, branch), true).Contains(StockAllocation.VanillaVisit),
+                                "insufficient eligible choices restore the complete vanilla visit " + context);
+                        }
+                    });
+                }
+            }
+            Console.WriteLine("PASS all eight ownership combinations in both inventories, limits, fallback, legacy counts and Jackson backpack preview.");
+        }
         Positions(exact, savedWeight);
         Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(vanilla[seed])), "blank quantities ignore stored sliders and preserve native seeded output");
         Positions(exact, savedWeight, Count(smuggler, shipment.Id, electronics, slots));
         Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(Enumerable.Repeat(electronics, slots))), "specified electronics fill the shipment");
         Positions(exact, savedWeight, Count(smuggler, shipment.Id, electronics, slots - 1), Count(smuggler, shipment.Id, turbo, 1));
-        Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(Enumerable.Repeat(electronics, slots - 1).Append(turbo))),
+        Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(shipment.Quota.LimitFor(turbo) == 1
+                ? Enumerable.Repeat(electronics, slots - 1).Prepend(turbo) : Enumerable.Repeat(electronics, slots - 1).Append(turbo))),
             "exact quantities give all electronics except one turbo on every visit");
         Require(settings.GetChoicePositions(smugglerProfile, shipment) == null, "the saved weight is inactive in exact mode");
         Require(settings.CustomerChanges().Any(change => change.Profile == smugglerProfile && change.Status == StockChangeStatus.Effective
@@ -1754,7 +1859,7 @@ internal static class Verify
         Positions(exact, Count(smuggler, shipment.Id, bay, 2));
         Require(seeds.All(seed => fixture.Hypertech(seed).SequenceEqual(vanilla[seed])), "invalid persisted quantities safely use the native visit");
         Positions(savedWeight, Count(smuggler, shipment.Id, electronics, slots - 1));
-        Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(turbo, slots)), "switching off exact quantities restores previous weights");
+        Require(RespectsTurboLimit(fixture.Hypertech(45)), "switching off exact quantities restores previous weights");
         Require(settings.CustomerChanges().Any(change => change.Profile == smugglerProfile && change.Status == StockChangeStatus.Superseded
             && change.Lines.Any(line => line.Contains(StockCatalog.Name(electronics)) && line.Contains(StockAllocation.DescribeCount(slots - 1)))),
             "weight mode supersedes previously specified quantities");
@@ -1767,7 +1872,7 @@ internal static class Verify
         Require(fixture.Hypertech(0).SequenceEqual(vanilla[0]), "ordinary category activation leaves special goods on the native path");
         SetConfig(config, StockSettings.AllStockCategoriesKey, false);
         SetConfig(config, StockSettings.AllSpecialGoodsKey, true);
-        Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(turbo, slots)),
+        Require(RespectsTurboLimit(fixture.Hypertech(45)),
             "global special goods activation enables the weights with the customer switch off");
         Positions(exact, Count(smuggler, shipment.Id, electronics, slots));
         Require(fixture.Hypertech(45).SequenceEqual(Enumerable.Repeat(electronics, slots)),

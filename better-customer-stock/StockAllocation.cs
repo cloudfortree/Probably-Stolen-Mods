@@ -9,19 +9,26 @@ internal sealed class StockQuota
 {
     internal readonly int Total;
     internal readonly string[] SingleUnit;
+    internal readonly string[] OnlyWhileUnowned;
 
-    internal StockQuota(int total, params string[] singleUnit)
+    internal StockQuota(int total, string[]? singleUnit = null, string[]? onlyWhileUnowned = null)
     {
         Total = total;
-        SingleUnit = singleUnit;
+        SingleUnit = singleUnit ?? Array.Empty<string>();
+        OnlyWhileUnowned = onlyWhileUnowned ?? Array.Empty<string>();
     }
 
     internal int LimitFor(string id) => SingleUnit.Contains(id) ? 1 : Total;
+
+    internal bool NewlyLimited(string id) => OnlyWhileUnowned.Length != 0
+        && id is "turbo_booster_hypertech" or "module_programmer_hypertech";
 }
 
 internal sealed class StockAllocation
 {
     internal const int Random = -1;
+    internal static string VanillaVisit => Text("当前可抽选的货物不足以补齐名额，本次按原版供货。",
+        "Too few eligible goods to fill the remaining slots. This visit uses vanilla stock.");
     internal static string ModeLabel => Text("选择数量替代修改权重", "Select Quantities Instead of Adjusting Weights");
     internal static string RandomLabel => Text("随机", "Random");
     internal static string QuantityTip => Line(
@@ -47,6 +54,19 @@ internal sealed class StockAllocation
         fixedItems = choice.Categories.Where(specified.ContainsKey)
             .OrderBy(quota.LimitFor)
             .SelectMany(id => Enumerable.Repeat(id, specified[id])).ToArray();
+    }
+
+    // Resolve ownership once against the original candidate list. A later limited roll
+    // removes its own item from the list and must not shift any remaining fixed slots.
+    internal StockAllocation ForVisit(StockChoice choice, ICollection<string> available)
+    {
+        if (!quota.OnlyWhileUnowned.Any(id => specified.ContainsKey(id) && !available.Contains(id)))
+            return this;
+
+        var counts = choice.Categories.Select(id =>
+            specified.TryGetValue(id, out int count) && (available.Contains(id) || !quota.OnlyWhileUnowned.Contains(id))
+                ? count : Random).ToArray();
+        return new StockAllocation(choice, counts);
     }
 
     internal bool HasSpecifications => specified.Count != 0;

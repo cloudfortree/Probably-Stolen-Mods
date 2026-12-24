@@ -603,7 +603,28 @@ internal sealed class StockSettings
 
     // The positions store omits zero, so encode an explicit quantity as its value plus one.
     internal int StockCount(StockProfile profile, StockChoice choice, int branch, Draft? draft = null)
-        => (draft?.Positions ?? positions).Get(profile.Id, StockAxis.Allocation, choice.Key(branch)) - 1;
+    {
+        int count = (draft?.Positions ?? positions).Get(profile.Id, StockAxis.Allocation, choice.Key(branch)) - 1;
+        // Preserve legacy quantities on disk while displaying the current visit limit.
+        return count > 1 && choice.Quota?.NewlyLimited(choice.Categories[branch]) == true ? 1 : count;
+    }
+
+    // A once-valid plan may now lack a repeatable random choice. Leave that shipment
+    // on the native path without blocking edits to unrelated customers.
+    private bool UnchangedLegacyPlan(StockProfile profile, StockChoice choice, Draft draft)
+    {
+        bool limited = false;
+        for (int branch = 0; branch < choice.Categories.Length; branch++)
+        {
+            string key = choice.Key(branch);
+            int raw = positions.Get(profile.Id, StockAxis.Allocation, key);
+            if (raw != draft.Positions.Get(profile.Id, StockAxis.Allocation, key))
+                return false;
+            if (raw > 2 && choice.Quota!.NewlyLimited(choice.Categories[branch]))
+                limited = true;
+        }
+        return limited;
+    }
 
     internal StockAllocation Allocation(StockProfile profile, StockChoice choice, Draft? draft = null)
         => new StockAllocation(choice, Enumerable.Range(0, choice.Categories.Length)
@@ -614,8 +635,9 @@ internal sealed class StockSettings
         if (!UsesExactCounts(profile, choice) || !ChoiceEnabled(profile, choice))
             return null;
 
-        StockAllocation allocation = Allocation(profile, choice);
-        return allocation.HasSpecifications && allocation.ValidationError(eligible) == null ? allocation : null;
+        var available = eligible as ICollection<string> ?? eligible.ToArray();
+        var allocation = Allocation(profile, choice).ForVisit(choice, available);
+        return allocation.HasSpecifications && allocation.ValidationError(available) == null ? allocation : null;
     }
 
     internal string? AllocationError(Draft draft)
@@ -623,7 +645,9 @@ internal sealed class StockSettings
         foreach (StockProfile profile in Customers)
             foreach (StockChoice choice in ChoicesFor(profile))
                 if (UsesExactCounts(profile, choice, draft) && ChoiceEnabled(profile, choice, draft)
-                    && Allocation(profile, choice, draft).ValidationError(StockChoiceDetails.EligibleCandidates(profile, choice)) is { } error)
+                    && Allocation(profile, choice, draft).ValidationError(choice.Kind == StockChoiceKind.List
+                        ? choice.Categories : StockChoiceDetails.EligibleCandidates(profile, choice)) is { } error
+                    && !(choice.Kind == StockChoiceKind.List && UnchangedLegacyPlan(profile, choice, draft)))
                     return Line("「{0}」的{1}：{2}", "{0} · {1}: {2}", profile.Label, choice.Label, error);
         return null;
     }
@@ -796,8 +820,8 @@ internal sealed class StockSettings
 
             bool AddAllocationChanges(StockChoice choice, string heading, bool exact, bool choiceEnabled, bool weightEffect)
             {
-                StockAllocation allocation = Allocation(profile, choice);
                 string[] eligible = StockChoiceDetails.EligibleCandidates(profile, choice);
+                StockAllocation allocation = Allocation(profile, choice).ForVisit(choice, eligible);
                 bool valid = allocation.ValidationError(eligible) == null;
                 bool affectsChoice = allocation.HasSpecifications && valid && eligible.Any(id => !allocation.IsRandom(id));
                 bool applies = choiceEnabled && exact && affectsChoice;

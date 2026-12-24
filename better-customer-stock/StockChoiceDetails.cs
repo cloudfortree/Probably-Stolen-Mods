@@ -60,12 +60,10 @@ internal static class StockChoiceDetails
         (_, "backpack") => Line(
             "背包权重仅在外出拜访时生效。原版按天数和投资阶段判定是否提供背包，已持有的背包从候选中移除。提供背包时，按组内权重抽取一种。\n外出拜访时，若尚未持有{0}，博士另外固定提供 {1} 个。",
             "Backpack weights apply only to off-site visits. The day and investment stage determine whether a backpack is offered. Backpacks you already own are excluded. If one is offered, the group weights determine its type.\nOn an off-site visit, Dr. Jackson also offers {1} {0} if you do not already own one.",
-            GameTerm("Item/item_satchel_name"), 1),
-        ("hypertech_smuggler", _) => Line(
-            "每次来访逐件抽选，共生成 {1} 件货物。{4}这 {2} 种货物在{0}每次来访时，每种最多出现 {3} 件。抽中其中一种后，该品种即从本次候选中移除。其他货物可以重复抽中。下次来访恢复全部 {5} 种候选，原版首次抽选时每种概率均为 {6}。",
-            "Each visit generates {1} items, rolled one at a time. During a visit from the {0}, up to {3} unit of each of these {2} goods can appear ({4}). The roll removes that item from the pool for the rest of the visit. Other goods can appear more than once. Each new visit starts with all {5} choices, each with a vanilla first-roll probability of {6}.",
-            profile.Label, choice.Quota!.Total, choice.Quota.SingleUnit.Length, 1, Names(choice.Quota.SingleUnit), choice.Categories.Length,
-            StockProductPreview.Percent(1d / choice.Categories.Length)),
+            GameTerm("Item/item_satchel_name"), 1)
+            + (!StockBuild.IncludesStash ? "" : Text("持有情况包括隐蔽储物格内属于你的物品。",
+                " This includes your items in the Hidden Stash.")),
+        ("hypertech_smuggler", _) => SmugglerSummary(profile, choice),
         (_, "fish") => Line("{0}阶段按单个成鱼位置显示权重，每个位置独立抽取。",
             "Weights for {0} are shown per adult fish slot. Each slot rolls independently.", GameTerm("NetworkUpgrade/network_AQUACULTURE_II_title")),
         (_, _) when choice.Quota is { } quota => Line(
@@ -73,6 +71,21 @@ internal static class StockChoiceDetails
             "This group rolls {0} items, one at a time. The same item can be drawn more than once.", quota.Total),
         _ => ""
     };
+
+    private static string SmugglerSummary(StockProfile profile, StockChoice choice)
+    {
+        var quota = choice.Quota!;
+        int eligible = CurrentPool(profile, choice).Ids.Length;
+        string note = Line("每次来访逐件抽选，共生成 {0} 件货物。{1}在{2}每次来访时，每种最多出现 1 件。其他货物可以重复抽中。",
+            "The {2} rolls {0} items per visit, one at a time. Each item in this group can appear at most once per visit ({1}). Other goods can appear more than once.",
+            quota.Total, Names(quota.SingleUnit), profile.Label);
+        if (quota.OnlyWhileUnowned.Length != 0)
+            note += "\n" + Line("已持有的{0}不参与抽选。持有情况包括隐蔽储物格内属于你的物品。未载入存档时按均未持有显示。",
+                "The game excludes any of these items you already own ({0}), including those in the Hidden Stash. The main menu assumes none are owned.",
+                Names(quota.OnlyWhileUnowned));
+        return note + "\n" + Line("当前有 {0} 种候选，原版首次抽选时每种概率均为 {1}。",
+            "With {0} eligible goods, the vanilla first-roll chance is {1} for each.", eligible, StockProductPreview.Percent(1d / eligible));
+    }
 
     private static string CrateChoiceNote()
         => Line("携带{0}时，按组内权重抽取箱型。",
@@ -126,10 +139,15 @@ internal static class StockChoiceDetails
         Func<int, int> countFor, bool enabled)
     {
         Pool pool = CurrentPool(profile, choice);
-        bool active = enabled && allocation.ValidationError(pool.Ids.Where((_, index) => pool.Weights[index] > 0)) == null;
+        string[] eligible = pool.Ids.Where((_, index) => pool.Weights[index] > 0).ToArray();
+        allocation = allocation.ForVisit(choice, eligible);
+        bool active = enabled && allocation.ValidationError(eligible) == null;
         string status = active ? allocation.Summary()
             : Text("当前按原版规则抽选。本组保存的指定数量如下。", "Vanilla draw rules currently apply. Saved quantities are listed below.");
         var lines = new List<string> { status };
+        if (enabled && choice.Quota!.OnlyWhileUnowned.Length != 0)
+            lines.Add(active ? Text("已持有的限购物品不参与抽选，空出的名额由可随机抽选的货物补齐。",
+                "Owned items that are no longer eligible free up slots for the remaining random choices.") : StockAllocation.VanillaVisit);
         if (active && choice.Quota!.SingleUnit.Length != 0)
             lines.Add(Text("先生成已指定数量的限量货物，再生成其他已指定数量的货物。抽选剩余名额时，限量货物抽中后从本次候选移除。",
                 "Specified limited goods are placed first, then other specified goods. A limited good is removed from the remaining draws as soon as it appears."));
@@ -141,7 +159,9 @@ internal static class StockChoiceDetails
             string id = choice.Categories[branch];
             int count = countFor(branch);
             string result = StockAllocation.DescribeCount(count);
-            if (count < 0 && active)
+            if (choice.Quota!.OnlyWhileUnowned.Contains(id) && !eligible.Contains(id))
+                result = Text("已持有，本次不供货", "Already owned, unavailable this visit");
+            else if (count < 0 && active)
                 result = remainingWeights == null ? Text("本组名额已分配完毕", "All slots allocated")
                     : result + "　" + StockProductPreview.Percent(ReadWeight(pool.Ids, remainingWeights, id));
             lines.Add(ItemName(id) + "　" + result);
@@ -210,11 +230,15 @@ internal static class StockChoiceDetails
         => owned.Length == 0 ? Text("未持有背包", "No Backpacks Owned")
             : Line("已持有 {0}", "Owned · {0}", Names(owned));
 
+    private static HashSet<string> OwnedIds()
+        => (StockBuild.IncludesStash ? StockBuild.OwnedIncludingStash() : EmporiumEntry.Instance.GetAllOwnedItems())
+            .Where(item => item != null).Select(item => item.identifier).ToHashSet();
+
     internal static int CurrentBackpackPage(StockChoice choice)
     {
         if (!HasStore())
             return 0;
-        var owned = EmporiumEntry.Instance.GetAllOwnedItems().Select(item => item.identifier).ToHashSet();
+        var owned = OwnedIds();
         int mask = 0;
         for (int index = 0; index < choice.Categories.Length; index++)
             if (owned.Contains(choice.Categories[index]))
@@ -271,15 +295,19 @@ internal static class StockChoiceDetails
                         AddBackpackDays(owned, lastDay);
                         break;
                     case StockChoiceKind.List:
-                        string[] onePerVisit = choice.Quota!.SingleUnit;
-                        int remainingAfterFirst = choice.Categories.Length - 1;
+                        string[] candidates = CurrentPool(profile, choice).Ids;
+                        string[] onePerVisit = choice.Quota!.SingleUnit.Where(id => candidates.Contains(id)).ToArray();
+                        int remainingAfterFirst = candidates.Length - 1;
+                        if (candidates.Length != choice.Categories.Length)
+                            sections[0] += "\n" + Line("本次排除已持有的{0}。", "Excluded because you already own them · {0}",
+                                Names(choice.Categories.Except(candidates)));
                         sections[0] += "\n" + Line("下表按本次来访已经抽中的货物，分别列出下一次抽选的概率。例如，先抽中{0}，原版下一抽从剩余的 {1} 种候选中等概率抽选，每种概率为 {2}。",
                             "Each table shows the probabilities for the next roll given the goods already rolled on this visit. For example, rolling {0} first leaves {1} choices in vanilla, each with a {2} chance.",
                             ItemName(onePerVisit[0]), remainingAfterFirst, StockProductPreview.Percent(1d / remainingAfterFirst));
                         for (int mask = 0; mask < 1 << onePerVisit.Length; mask++)
                         {
                             string[] chosen = SelectMask(onePerVisit, mask);
-                            string[] remaining = choice.Categories.Where(id => !chosen.Contains(id)).ToArray();
+                            string[] remaining = candidates.Where(id => !chosen.Contains(id)).ToArray();
                             Add(mask == 0 ? Line("上述 {0} 种货物仍在候选中", "All {0} once-per-visit goods are still eligible", onePerVisit.Length)
                                 : Line("本次已抽中 {0}", "Already rolled on this visit · {0}", Names(chosen)), EqualPool(remaining));
                         }
@@ -379,7 +407,13 @@ internal static class StockChoiceDetails
                     _ => Enumerable.Repeat(125d, choice.Categories.Length).ToArray()
                 }, Text("参考 · 原版货表", "Reference · Vanilla loot table"));
             case StockChoiceKind.List:
-                return EqualPool(choice.Categories, Text("首次抽选", "First roll"));
+                string[] candidates = choice.Categories;
+                if (inStore && choice.Quota!.OnlyWhileUnowned.Length != 0)
+                {
+                    var owned = OwnedIds();
+                    candidates = candidates.Where(id => !choice.Quota.OnlyWhileUnowned.Contains(id) || !owned.Contains(id)).ToArray();
+                }
+                return EqualPool(candidates, Text("首次抽选", "First roll"));
             default:
                 return BasePool(choice);
         }

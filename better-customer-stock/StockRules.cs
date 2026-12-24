@@ -15,6 +15,19 @@ internal static class StockBuild
     internal static readonly MethodInfo? MaterialHelper = typeof(StoreClientListSupplier).GetMethod("AddScavStock",
         BindingFlags.NonPublic | BindingFlags.Static, null, new[] { typeof(string), typeof(int), typeof(int), typeof(int) }, null);
     internal static bool Restocked => MaterialHelper != null;
+
+    // Check for the helper and the newer combined-inventory API separately. On older
+    // builds the stash may exist without counting towards merchant ownership checks.
+    internal static readonly bool IncludesStash = typeof(StoreClient).Assembly.GetType("HiddenStashHelper") != null
+        && HasCombinedInventory();
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static bool HasCombinedInventory() => typeof(HiddenStashHelper).GetMethod(
+        nameof(HiddenStashHelper.GetAllOwnedItemsWithStash), BindingFlags.Public | BindingFlags.Static,
+        null, Type.EmptyTypes, null)?.ReturnType == typeof(List<GameItem>);
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static List<GameItem> OwnedIncludingStash() => HiddenStashHelper.GetAllOwnedItemsWithStash();
 }
 
 internal static class StockRules
@@ -140,7 +153,7 @@ internal static class StockRules
             new StockChoice("shipment", "注射器货单", StockChoiceKind.IntegerRoll,
                 "random_inspectable_injector pink_injector", new[] { 1 }, new[] { 50d }));
         Visit(Callback(AccessTools.DeclaredMethod(typeof(StoreClientList), nameof(StoreClientList.CreateRareLowerLevelChemist))),
-            nameof(StoreClientList.CreateRareLowerLevelChemist), "rareLowerLevelChemist", "药商", "iQQiQQiQQQ",
+            nameof(StoreClientList.CreateRareLowerLevelChemist), "rareLowerLevelChemist", "药剂师", "iQQiQQiQQQ",
             new StockChoice("shipment", "药品货单", StockChoiceKind.IntegerRoll, "dream_dust pink_injector black_injector fanta_pill",
                 new[] { 1, 4, 7 }, new[] { 25d, 25d, 25d }));
         Visit(Callback(AccessTools.DeclaredMethod(typeof(StoreClientList), nameof(StoreClientList.CreateLowerLevelChemist), new[] { typeof(bool) })),
@@ -154,13 +167,17 @@ internal static class StockRules
             nameof(StoreClientList.CreateInsScav), "scavInspectable", "拾荒客（待鉴定货物）", "xe",
             new StockChoice("inspectable", "待鉴定货物", StockChoiceKind.Inspectable,
                 "random_stamp random_cigarette random_injector", new[] { 1 }));
+        var smugglerQuota = StockBuild.IncludesStash
+            ? new StockQuota(6, new[] { "hypertech_bay", "mind_reprogrammer", "system_uncapped_neural_core",
+                    "turbo_booster_hypertech", "module_programmer_hypertech" },
+                new[] { "turbo_booster_hypertech", "module_programmer_hypertech", "mind_reprogrammer" })
+            : new StockQuota(restocked ? 6 : 5, new[] { "hypertech_bay", "mind_reprogrammer", "system_uncapped_neural_core" });
         Visit(Callback(AccessTools.DeclaredMethod(typeof(StoreClientListSupplier), nameof(StoreClientListSupplier.CreateHypertechSmuggler))),
-            nameof(StoreClientListSupplier.CreateHypertechSmuggler), "hypertech_smuggler", "超科技走私贩", "n",
+            nameof(StoreClientListSupplier.CreateHypertechSmuggler), "hypertech_smuggler", "超科技走私商", "n",
             new StockChoice("shipment", "货物", StockChoiceKind.List,
                 "hypertech_electronic energy_credit_hyp turbo_booster_hypertech hypertech_bay mind_reprogrammer system_uncapped_neural_core"
                 + (restocked ? " module_programmer_hypertech" : ""), new[] { 1 },
-                quota: new StockQuota(restocked ? 6 : 5,
-                    "hypertech_bay", "mind_reprogrammer", "system_uncapped_neural_core")));
+                quota: smugglerQuota));
         Visit(Callback(AccessTools.DeclaredMethod(typeof(StoreClientList), nameof(StoreClientList.CreateBrokeUpperLevel))),
             nameof(StoreClientList.CreateBrokeUpperLevel), "brokeUpperLevel", "上层区公民（出售货物）", Repeated('f', 7),
             new StockChoice("shipment", "货单", StockChoiceKind.FloatRoll,

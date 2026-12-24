@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Random = UnityEngine.Random;
 
@@ -13,6 +14,8 @@ internal static class StockRandom
     private static readonly Func<StoreClient, bool>? HasHeldStock = BindNativeHeldStock();
     private static readonly Func<string, bool>? IsTurnedAway = BindInspectableSign();
     private static readonly Action<LootRollContext>? FireLootRoll = BindLootRoll();
+
+    private static readonly ConditionalWeakTable<List<string>, StockAllocation> VisitAllocations = new();
 
     internal static StockSettings? Settings;
     internal static bool HasNativePaging => HasHeldStock != null;
@@ -194,8 +197,18 @@ internal static class StockRandom
 
         var method = StockRules.Methods[rule];
         var choice = method.ChoiceFor(site)!;
-        if (Settings?.ActiveAllocation(method.Profiles[0], choice, choice.Categories) is { } allocation)
+        // The game creates a new list per shipment, filters owned goods, then removes
+        // limited goods as it rolls. Keep one plan per list through the last slot.
+        if (slot == 0)
         {
+            VisitAllocations.Remove(candidates);
+            if (Settings?.ActiveAllocation(method.Profiles[0], choice, candidates) is { } plan)
+                VisitAllocations.Add(candidates, plan);
+        }
+        if (VisitAllocations.TryGetValue(candidates, out var allocation))
+        {
+            if (slot + 1 == choice.Quota!.Total)
+                VisitAllocations.Remove(candidates);
             int index = AllocatedUniformIndex(allocation, slot, candidates);
             if (index >= 0)
                 return index;

@@ -1,8 +1,12 @@
 # 更好的顾客库存 | Better Customer Stock
 
-1.2.0 适配《深空当铺》（Probably Stolen）102-Rev1，Steam 正式版构建 27617545。可按顾客和商品调整出货概率、货物数量和分类权重，也支持指定特殊商品数量和调整可选的以物易物报价。
+1.2.1 适配《深空当铺》（Probably Stolen）102-Rev1，Steam 正式版构建 27617545。可按顾客和商品调整出货概率、货物数量和分类权重，也支持指定特殊商品数量和调整可选的以物易物报价。
 
-Version 1.2.0 targets Probably Stolen 102-Rev1, Steam stable build 27617545. Adjust stock chances, quantities, and category weights by customer or item. You can also set exact quantities for special goods and adjust optional barter offers.
+Version 1.2.1 targets Probably Stolen 102-Rev1, Steam stable build 27617545. Adjust stock chances, quantities, and category weights by customer or item. You can also set exact quantities for special goods and adjust optional barter offers.
+
+模组现在会等游戏完成语言初始化后，再读取当前语言并更新模组名称和说明。这次调整针对主菜单语言异常、存档列表为空和无法开始新游戏的一种可能原因。供货规则和已有设置保持不变。
+
+The mod now waits for the game to finish loading its language resources before updating the mod name and description. This change addresses a possible cause of the reported issues with menu language, missing saves in the list and starting a new game. Stock rules and existing settings are unchanged.
 
 超科技走私商沿用游戏的限购规则。指定数量和概率预览会考虑已持有的物品，包括隐蔽储物格中的自有物品。杰克逊博士的背包预览也使用相同的持有判定。
 

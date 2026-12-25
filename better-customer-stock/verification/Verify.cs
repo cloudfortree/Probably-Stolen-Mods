@@ -37,6 +37,7 @@ internal static class Verify
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Run(bool installPatches, string pagerPath, string? package)
     {
+        StockLanguage.LocaleReady = true;
         StockLanguage.ReadLocale = () => "zh";
         StockLanguage.ReadNativeTerm = null;
         Console.WriteLine($"Game assembly {typeof(StoreClient).Assembly.Location}; native paging {StockRandom.HasNativePaging}.");
@@ -1189,17 +1190,39 @@ internal static class Verify
 
     private static void TestHarmony(List<StockPatches.Target> targets, Assembly? pager)
     {
-        var manifest = new ModManifest { Name = "更好的顾客库存", ID = "better_customer_stock.verification" };
+        const string originalName = "更好的顾客库存 | Better Customer Stock";
+        var manifest = new ModManifest { Name = originalName, Description = "zh / en", ID = "better_customer_stock.verification" };
         string id = "mod." + manifest.ID;
         var configWindow = typeof(ModConfigWindow).GetMethod(nameof(ModConfigWindow.Open));
         using var fixture = new VisitFixtures(targets);
         fixture.RedirectConfig();
+        int earlyReads = 0;
+        string TooEarly()
+        {
+            earlyReads++;
+            throw new InvalidOperationException("Locale data is not ready during ModLoader.Awake");
+        }
+        StockLanguage.ReadLocale = TooEarly;
+        StockLanguage.ReadNativeTerm = (_, _, _, _) => TooEarly();
         IMod entry = new ModEntry();
         entry.Init(manifest);
         string[] vanilla = fixture.Thief(40, 0, 45);
         try
         {
             entry.OnEnable();
+            entry.OnEnable();
+            Require(!StockLanguage.LocaleReady && VisitFixtures.MainThread.Count == 1 && VisitFixtures.LocaleCompletions.Count == 0
+                && manifest.Name == originalName && manifest.Description == "zh / en" && earlyReads == 0,
+                "cold start keeps the bilingual manifest and never asks the loader for a locale");
+            VisitFixtures.MainThread.Dequeue()();
+            Require(!StockLanguage.LocaleReady && VisitFixtures.LocaleCompletions.Count == 1 && VisitFixtures.RefreshLanguage == null
+                && StockLanguage.GameTerm("MainMenu/option_apply") == "Apply" && earlyReads == 0,
+                "the first update does not synchronously read language or tables while loading");
+            StockLanguage.ReadLocale = () => "zh-CN";
+            StockLanguage.ReadNativeTerm = null;
+            VisitFixtures.LocaleCompletions.Dequeue()();
+            Require(StockLanguage.LocaleReady && manifest.Name == "更好的顾客库存" && manifest.Description == StockLanguage.ModDescription,
+                "a completed startup locale localizes only the active manifest");
             StockLanguage.ReadLocale = () => "en";
             VisitFixtures.RefreshLanguage!();
             Require(manifest.Name == "Better Customer Stock", "native locale change refreshes the active manifest");
@@ -1227,17 +1250,35 @@ internal static class Verify
         }
         StockLanguage.ReadLocale = () => "en";
         VisitFixtures.RefreshLanguage!();
-        Require(manifest.Name == "更好的顾客库存", "disabled manifest retains original metadata");
+        Require(manifest.Name == originalName && manifest.Description == "zh / en" && !StockLanguage.LocaleReady,
+            "disabled manifest retains original metadata");
         StockLanguage.ReadLocale = () => "zh";
         Require(targets.All(target => Harmony.GetPatchInfo(target.Method)?.Owners.Contains(id) != true),
             "Harmony restores every stock method");
         Require(Harmony.GetPatchInfo(configWindow)?.Postfixes.Any(patch => patch.owner == id) != true,
             "Harmony restores the normal settings window on disable");
         Require(fixture.Thief(40, 100, 45).SequenceEqual(vanilla), "removed patches restore vanilla stock");
+        StockLanguage.ReadLocale = TooEarly;
+        entry.OnEnable();
+        entry.OnDisable();
+        VisitFixtures.MainThread.Dequeue()();
+        Require(VisitFixtures.LocaleCompletions.Count == 0, "disable cancels a queued language setup");
+        entry.OnEnable();
+        VisitFixtures.MainThread.Dequeue()();
+        Action staleCompletion = VisitFixtures.LocaleCompletions.Dequeue();
+        entry.OnDisable();
         entry.OnEnable();
         try
         {
+            staleCompletion();
+            VisitFixtures.RefreshLanguage!();
+            Require(!StockLanguage.LocaleReady && earlyReads == 0 && manifest.Name == originalName,
+                "neither a stale completion nor a language event may update a new activation early");
+            VisitFixtures.MainThread.Dequeue()();
+            StockLanguage.ReadLocale = () => "zh";
+            VisitFixtures.LocaleCompletions.Dequeue()();
             Require(VisitFixtures.RefreshLanguage!.GetInvocationList().Length == 1, "reactivation does not duplicate locale callbacks");
+            Console.WriteLine("PASS cold start, zero early locale reads, deferred initialization, language switch and disable/re-enable.");
             Require(fixture.Thief(40, -100, 45).Length == 1, "reactivation restores adjustments");
         }
         finally

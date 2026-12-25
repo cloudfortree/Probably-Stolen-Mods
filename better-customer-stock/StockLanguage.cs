@@ -2,11 +2,34 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using UnityEngine.Localization.Settings;
+using UnityEngine.ResourceManagement.AsyncOperations;
 
 namespace BetterCustomerStock;
 
 internal static partial class StockLanguage
 {
+    // The loader runs during Awake, before the title menu waits for the locale tables.
+    // Keep native lookup lazy even for diagnostic messages and settings labels.
+    internal static bool LocaleReady { get; set; }
+
+    internal static void WhenLocaleReady(Action ready)
+    {
+        var operation = LocalizationSettings.InitializationOperation;
+        if (!operation.IsValid())
+            return;
+        if (operation.IsDone)
+            Complete(operation);
+        else
+            operation.Completed += Complete;
+
+        void Complete(AsyncOperationHandle<LocalizationSettings> result)
+        {
+            if (result.IsValid() && result.Status == AsyncOperationStatus.Succeeded)
+                ready();
+        }
+    }
+
     internal static Func<string> ReadLocale { get; set; } = LocHelper.GetCurrentLocaleCode;
     internal static Func<string, string, string, object[], string>? ReadNativeTerm { get; set; } = LocHelper.GetLocalizedOrDefault;
 
@@ -14,6 +37,8 @@ internal static partial class StockLanguage
     {
         get
         {
+            if (!LocaleReady)
+                return false;
             string locale = ReadLocale();
             return string.Equals(locale, "zh", StringComparison.OrdinalIgnoreCase)
                 || (locale?.StartsWith("zh-", StringComparison.OrdinalIgnoreCase) ?? false);
@@ -32,7 +57,7 @@ internal static partial class StockLanguage
     {
         var term = NativeTerms[reference];
         string fallback = Text(term.Chinese, term.English);
-        if (ReadNativeTerm is { } read)
+        if (LocaleReady && ReadNativeTerm is { } read)
         {
             int separator = reference.IndexOf('/');
             string key = reference.Substring(separator + 1);

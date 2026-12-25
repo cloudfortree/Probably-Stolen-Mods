@@ -10,10 +10,11 @@ public sealed class ModEntry : IMod
     // static callback and release the active manifest when this mod is disabled.
     private static bool localeRegistered;
     private static ModManifest? activeManifest;
+    private int activation;
 
     private static void RefreshLanguage()
     {
-        if (activeManifest != null)
+        if (LocaleReady && activeManifest != null)
             LocalizeManifest(activeManifest);
     }
 
@@ -32,7 +33,7 @@ public sealed class ModEntry : IMod
         this.manifest = manifest;
         manifestName = manifest.Name;
         manifestDescription = manifest.Description;
-        LocalizeManifest(manifest);
+        LocaleReady = false;
         log = new ModLog(manifest);
         patches = new StockPatches("mod." + manifest.ID, log);
         var targets = patches.FindTargets(StockRules.Methods);
@@ -46,30 +47,54 @@ public sealed class ModEntry : IMod
 
         try
         {
-            if (!localeRegistered)
-            {
-                if (typeof(LocHelper).GetMethod(nameof(LocHelper.RefreshOnLocaleChange), new[] { typeof(Action) }) != null)
-                    RegisterLanguageRefresh();
-                localeRegistered = true;
-            }
-            activeManifest = manifest;
-            RefreshLanguage();
+            LocaleReady = false;
+            int ticket = ++activation;
             int installed = patches.Install();
             StockRandom.Settings = settings;
-            log?.Log(Line("已接入 {0} 个供货方法。", "Connected {0} stock methods.", installed));
+            log?.Log($"Connected {installed} stock methods.");
+            // ModHelper drains this queue in Update, after the game has started loading
+            // its own locale. Never read SelectedLocale synchronously in the loader.
+            ModHelper.RunOnMainThread(settings.Config.ModId, () =>
+            {
+                if (ticket != activation || StockRandom.Settings != settings)
+                    return;
+                WhenLocaleReady(() => ActivateLanguage(ticket));
+            });
         }
         catch (Exception)
         {
-            activeManifest = null;
+            ++activation;
+            if (StockRandom.Settings == settings)
+                StockRandom.Settings = null;
             patches.Remove();
             throw;
         }
     }
 
+    private void ActivateLanguage(int ticket)
+    {
+        if (ticket != activation || StockRandom.Settings != settings || manifest == null)
+            return;
+
+        LocaleReady = true;
+        activeManifest = manifest;
+        RefreshLanguage();
+        log?.Log("Menu localization ready.");
+        if (!localeRegistered && typeof(LocHelper).GetMethod(nameof(LocHelper.RefreshOnLocaleChange), new[] { typeof(Action) }) != null)
+        {
+            RegisterLanguageRefresh();
+            localeRegistered = true;
+        }
+    }
+
     public void OnDisable()
     {
+        ++activation;
         if (StockRandom.Settings == settings)
+        {
             StockRandom.Settings = null;
+            LocaleReady = false;
+        }
         if (activeManifest == manifest)
             activeManifest = null;
         patches?.Remove();

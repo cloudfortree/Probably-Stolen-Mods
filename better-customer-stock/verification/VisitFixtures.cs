@@ -17,6 +17,8 @@ internal sealed class VisitFixtures : IDisposable
     private static bool aquacultureII;
     private static int jacksonInvestment;
     internal static Action? RefreshLanguage;
+    internal static readonly Queue<Action> MainThread = new Queue<Action>();
+    internal static readonly Queue<Action> LocaleCompletions = new Queue<Action>();
     private static List<GameItem>? ownedItems;
     private static List<GameItem>? parkedItems;
 
@@ -53,6 +55,8 @@ internal sealed class VisitFixtures : IDisposable
         Prefix(typeof(EmporiumEntry).GetMethod("IsFrontCounterEmptyNonOwned"), nameof(CounterEmpty));
         Prefix(typeof(ItemSpawner).GetMethod("Spawn"), nameof(Spawn));
         Prefix(typeof(ItemSpawner).GetMethod("SpawnFromTable"), nameof(SpawnFromTable));
+        Prefix(typeof(ModHelper).GetMethod(nameof(ModHelper.RunOnMainThread)), nameof(QueueMainThread));
+        Prefix(AccessTools.DeclaredMethod(typeof(StockLanguage), nameof(StockLanguage.WhenLocaleReady)), nameof(WaitForLocale));
         Prefix(typeof(LocHelper).GetMethod(nameof(LocHelper.RefreshOnLocaleChange)), nameof(RecordLocale));
         Prefix(typeof(EmporiumEntry).GetMethod(nameof(EmporiumEntry.GetAllOwnedItems)), nameof(Owned));
         if (StockBuild.IncludesStash)
@@ -176,6 +180,20 @@ internal sealed class VisitFixtures : IDisposable
         {
             store.ActivePermits = previous;
         }
+    }
+
+    private static bool QueueMainThread(string modId, Action action)
+    {
+        if (modId != ActiveConfig?.ModId)
+            return true;
+        MainThread.Enqueue(action);
+        return false;
+    }
+
+    private static bool WaitForLocale(Action ready)
+    {
+        LocaleCompletions.Enqueue(ready);
+        return false;
     }
 
     private static bool RecordLocale(Action refresh)
@@ -444,6 +462,8 @@ internal sealed class VisitFixtures : IDisposable
     public void Dispose()
     {
         ActiveConfig = null;
+        MainThread.Clear();
+        LocaleCompletions.Clear();
         fixture.UnpatchAll(fixture.Id);
     }
 }

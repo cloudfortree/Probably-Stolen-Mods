@@ -1,8 +1,8 @@
 # 更好的顾客库存 | Better Customer Stock
 
-1.2.1 适配《深空当铺》（Probably Stolen）102-Rev1，Steam 正式版构建 27617545。可按顾客和商品调整出货概率、货物数量和分类权重，也支持指定特殊商品数量和调整可选的以物易物报价。
+1.2.1 适配《深空当铺》（Probably Stolen）102-Rev2，Steam 构建 27617545。可按顾客和商品调整出货概率、货物数量和分类权重，也支持指定特殊商品数量和调整可选的以物易物报价。
 
-Version 1.2.1 targets Probably Stolen 102-Rev1, Steam stable build 27617545. Adjust stock chances, quantities, and category weights by customer or item. You can also set exact quantities for special goods and adjust optional barter offers.
+Version 1.2.1 targets Probably Stolen 102-Rev2, Steam build 27617545. Adjust stock chances, quantities, and category weights by customer or item. You can also set exact quantities for special goods and adjust optional barter offers.
 
 模组现在会等游戏完成语言初始化后，再读取当前语言并更新模组名称和说明。这次调整针对主菜单语言异常、存档列表为空和无法开始新游戏的一种可能原因。供货规则和已有设置保持不变。
 
@@ -14,9 +14,9 @@ The Hypertech Smuggler follows the game’s purchase limits. Exact quantities an
 
 ## 构建与安装 / Build and install
 
-需要 Windows、PowerShell 7、.NET SDK 10.0.403 或更高的稳定版本、.NET Framework 4.7.2 Developer Pack，以及已安装的游戏 102-Rev1。构建引用 `-GameDir` 所指定游戏目录内的程序集。
+需要 Windows、PowerShell 7、.NET SDK 10.0.403 或更高的稳定版本、.NET Framework 4.7.2 Developer Pack，以及已安装的游戏 102-Rev2。构建引用 `-GameDir` 所指定游戏目录内的程序集。
 
-Requires Windows, PowerShell 7, .NET SDK 10.0.403 or a later stable SDK, the .NET Framework 4.7.2 Developer Pack, and a local installation of game version 102-Rev1. The build references the assemblies in the directory passed to `-GameDir`.
+Requires Windows, PowerShell 7, .NET SDK 10.0.403 or a later stable SDK, the .NET Framework 4.7.2 Developer Pack, and a local installation of game version 102-Rev2. The build references the assemblies in the directory passed to `-GameDir`.
 
 在本目录运行以下命令，并将 `$gameDir` 替换为 Steam 中的游戏安装目录。安装前退出游戏。
 
